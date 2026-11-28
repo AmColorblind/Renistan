@@ -29,11 +29,14 @@ public final class Detector {
 
     private static final float ROI_TOP = 0.29f;
     private static final int[][] OFFS = {{1, 0}, {2, 0}, {3, 0}, {0, 1}, {0, 2}, {0, 3}, {1, 1}, {2, 2}, {-1, 1}, {-2, 2}};
+    // siki baglanti: sadece bitisik pikseller (bosluk atlama yok)
+    private static final boolean[] STRICT_SKIP = {false, true, true, false, true, true, false, true, false, true};
 
     private final int w, h;
     private final byte[] cls;
     private final byte[] safe;
     private final byte[] alt;
+    private final byte[] split;
     private final int[] parent;
     private final int[] minX, maxX, minY, maxY, area;
     private final int[] roots;
@@ -55,7 +58,7 @@ public final class Detector {
     public Detector(int w, int h) {
         this.w = w; this.h = h;
         int n = w * h;
-        cls = new byte[n]; safe = new byte[n]; alt = new byte[n]; parent = new int[n];
+        cls = new byte[n]; safe = new byte[n]; alt = new byte[n]; split = new byte[n]; parent = new int[n];
         minX = new int[n]; maxX = new int[n]; minY = new int[n]; maxY = new int[n]; area = new int[n];
         roots = new int[n];
     }
@@ -98,7 +101,7 @@ public final class Detector {
     }
 
     /** lab dizisindeki ayni etiketli pikselleri (2 piksellik bosluklari atlayarak) birlestirir. */
-    private int label(byte[] lab, int y0) {
+    private int label(byte[] lab, int y0, boolean strict) {
         Arrays.fill(parent, -1);
         for (int y = y0; y < h; y++) {
             int row = y * w;
@@ -109,7 +112,9 @@ public final class Detector {
             for (int x = 0; x < w; x++) {
                 int i = row + x;
                 if (parent[i] < 0) continue;
-                for (int[] o : OFFS) {
+                for (int oi = 0; oi < OFFS.length; oi++) {
+                    if (strict && STRICT_SKIP[oi]) continue;
+                    int[] o = OFFS[oi];
                     int nx = x + o[0], ny = y + o[1];
                     if (nx < 0 || nx >= w || ny >= h) continue;
                     int j = ny * w + nx;
@@ -230,56 +235,22 @@ public final class Detector {
         }
 
         // kasa gibi buyuk soluk mavi bolgeleri disarida birak
-        int ns = safeN > 2200 ? label(safe, y0) : 0;
+        int ns = safeN > 2200 ? label(safe, y0, false) : 0;
         List<int[]> zones = new ArrayList<int[]>();
         for (int k = 0; k < ns; k++) {
             int r = roots[k];
             if (area[r] > 2200) zones.add(new int[]{minX[r] - 2, minY[r] - 2, maxX[r] + 2, maxY[r] + 2});
         }
 
-        int nr = label(cls, y0);
+        int nr = label(cls, y0, false);
         List<Cand> units = new ArrayList<Cand>();
         List<Cand> balls = new ArrayList<Cand>();
-        for (int k = 0; k < nr; k++) {
-            int r = roots[k];
-            int bw = maxX[r] - minX[r] + 1, bh = maxY[r] - minY[r] + 1;
-            int a = area[r];
-            if (a < 40) continue;
-            int k0 = cls[r];
-            if (k0 == AZURE_PART) k0 = CYAN;
-            boolean touchesBottom = maxY[r] >= h - 1;
-            float fill = a / (float) (bw * bh);
-            boolean unit = bw >= 20 && bh >= 22 && bw <= 3.2f * bh && fill >= 0.45f && bw <= 140 && bh <= 140;
-            boolean slice = !unit && touchesBottom && bw >= 40 && bw <= 80 && bh >= 8 && fill >= 0.5f;
-            if (unit || slice) {
-                int nCols, nRows;
-                if (bw >= 52 && bw <= 74) { nCols = 1; nRows = Math.max(1, Math.round(bh / 28.5f)); }
-                else { nCols = Math.max(1, Math.round(bw / 42f)); nRows = Math.max(1, Math.round(bh / 41f)); }
-                float cw = bw / (float) nCols, ch = bh / (float) nRows;
-                for (int cy = 0; cy < nRows; cy++) {
-                    for (int cx = 0; cx < nCols; cx++) {
-                        float rx0 = minX[r] + cx * cw, ry0 = minY[r] + cy * ch;
-                        int ix0 = (int) (rx0 + cw * 0.25f), ix1 = (int) (rx0 + cw * 0.75f);
-                        int iy0 = (int) (ry0 + ch * 0.25f), iy1 = (int) (ry0 + ch * 0.75f);
-                        int cnt = 0, tot = 0;
-                        for (int yy = iy0; yy <= iy1 && yy < h; yy++) {
-                            for (int xx = ix0; xx <= ix1 && xx < w; xx++) {
-                                tot++;
-                                int j = yy * w + xx;
-                                if (parent[j] >= 0 && find(j) == r) cnt++;
-                            }
-                        }
-                        if (tot == 0 || cnt < 0.35f * tot) continue;
-                        Cand c = new Cand();
-                        c.x = rx0 + cw / 2f; c.y = ry0 + ch / 2f; c.w = cw; c.h = ch; c.cls = k0; c.area = a / (nCols * nRows);
-                        c.r = Math.min(cw, ch) / 2f; c.ball = false;
-                        units.add(c);
-                    }
-                }
-                continue;
-            }
-            if (bh > 150 || bw > 400) continue;
-            ballPeaks(r, k0, bw, bh, balls);
+        Arrays.fill(split, (byte) 0);
+        int nSplit = collect(nr, units, balls, true);
+        if (nSplit > 0) {
+            // Beyaz blok, yanindaki beyaz cizgi/parcayla birlesmisti: sadece bitisik piksellerle yeniden ayir
+            int nr2 = label(split, y0, true);
+            collect(nr2, units, balls, false);
         }
 
         // buyuk parcalar once: ic ice gelen kucuk parcalari at
@@ -317,6 +288,64 @@ public final class Detector {
         for (Cand c : acc) out.add(new Item(c.x, c.y, c.w, c.h, c.cls, false));
         for (Cand c : accBalls) out.add(new Item(c.x, c.y, c.r * 2f, c.r * 2f, c.cls, true));
         return out;
+    }
+
+    /** Etiketli parcalari gezer: blok (unit) ya da top adaylari toplar. Ertelenen beyaz parca sayisini dondurur. */
+    private int collect(int nr, List<Cand> units, List<Cand> balls, boolean allowSplit) {
+        int deferred = 0;
+        for (int k = 0; k < nr; k++) {
+            int r = roots[k];
+            int bw = maxX[r] - minX[r] + 1, bh = maxY[r] - minY[r] + 1;
+            int a = area[r];
+            if (a < 40) continue;
+            int k0 = cls[r];
+            if (k0 == AZURE_PART) k0 = CYAN;
+            boolean touchesBottom = maxY[r] >= h - 1;
+            float fill = a / (float) (bw * bh);
+            boolean unit = bw >= 20 && bh >= 22 && bw <= 3.2f * bh && fill >= 0.45f && bw <= 140 && bh <= 140;
+            boolean slice = !unit && touchesBottom && bw >= 40 && bw <= 80 && bh >= 8 && fill >= 0.5f;
+            if (!allowSplit && bh > 3.5f * bw) continue; // ayrilan parca ince uzun serit (kasa duvari): simge yok
+            if (allowSplit && k0 == WHITE && !unit && !slice && a >= 200 && (bw > 40 || bh > 40)) {
+                // sekli tutmayan buyuk beyaz parca: sonra ayrica ayrilacak
+                for (int yy = minY[r]; yy <= maxY[r]; yy++)
+                    for (int xx = minX[r]; xx <= maxX[r]; xx++) {
+                        int j = yy * w + xx;
+                        if (parent[j] >= 0 && find(j) == r) split[j] = WHITE;
+                    }
+                deferred++;
+                continue;
+            }
+            if (unit || slice) {
+                int nCols, nRows;
+                if (bw >= 52 && bw <= 74) { nCols = 1; nRows = Math.max(1, Math.round(bh / 28.5f)); }
+                else { nCols = Math.max(1, Math.round(bw / 42f)); nRows = Math.max(1, Math.round(bh / 41f)); }
+                float cw = bw / (float) nCols, ch = bh / (float) nRows;
+                for (int cy = 0; cy < nRows; cy++) {
+                    for (int cx = 0; cx < nCols; cx++) {
+                        float rx0 = minX[r] + cx * cw, ry0 = minY[r] + cy * ch;
+                        int ix0 = (int) (rx0 + cw * 0.25f), ix1 = (int) (rx0 + cw * 0.75f);
+                        int iy0 = (int) (ry0 + ch * 0.25f), iy1 = (int) (ry0 + ch * 0.75f);
+                        int cnt = 0, tot = 0;
+                        for (int yy = iy0; yy <= iy1 && yy < h; yy++) {
+                            for (int xx = ix0; xx <= ix1 && xx < w; xx++) {
+                                tot++;
+                                int j = yy * w + xx;
+                                if (parent[j] >= 0 && find(j) == r) cnt++;
+                            }
+                        }
+                        if (tot == 0 || cnt < 0.35f * tot) continue;
+                        Cand c = new Cand();
+                        c.x = rx0 + cw / 2f; c.y = ry0 + ch / 2f; c.w = cw; c.h = ch; c.cls = k0; c.area = a / (nCols * nRows);
+                        c.r = Math.min(cw, ch) / 2f; c.ball = false;
+                        units.add(c);
+                    }
+                }
+                continue;
+            }
+            if (bh > 150 || bw > 400) continue;
+            ballPeaks(r, k0, bw, bh, balls);
+        }
+        return deferred;
     }
 
     private static boolean inZone(List<int[]> zones, float x, float y) {
