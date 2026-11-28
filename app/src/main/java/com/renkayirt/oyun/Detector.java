@@ -1,0 +1,355 @@
+package com.renkayirt.oyun;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Oyun ekranindaki renkli kare, blok ve toplari bulur. Android'e bagimli degildir.
+ * Girdi: kucultulmus ekran goruntusu (ARGB). Cikti: sembol konulacak yerler.
+ */
+public final class Detector {
+
+    public static final int WHITE = 1, YELLOW = 2, ORANGE = 3, SALMON = 4, DKRED = 5, PINK = 6,
+            PURPLE = 7, BLUE = 8, CYAN = 9, DKGREEN = 10, GREEN = 11, LIME = 12,
+            TEAL = 13, MAGENTA = 14;
+    public static final int NCLS = 14;
+    private static final int AZURE_PART = 15; // sadece ic etiket, disariya CYAN olarak cikar
+
+    public static final class Item {
+        public final float x, y, w, h;
+        public final int cls;
+        public final boolean ball;
+        Item(float x, float y, float w, float h, int cls, boolean ball) {
+            this.x = x; this.y = y; this.w = w; this.h = h; this.cls = cls; this.ball = ball;
+        }
+    }
+
+    private static final float ROI_TOP = 0.29f;
+    private static final int[][] OFFS = {{1, 0}, {2, 0}, {3, 0}, {0, 1}, {0, 2}, {0, 3}, {1, 1}, {2, 2}, {-1, 1}, {-2, 2}};
+
+    private final int w, h;
+    private final byte[] cls;
+    private final byte[] safe;
+    private final int[] parent;
+    private final int[] minX, maxX, minY, maxY, area;
+    private final int[] roots;
+
+    private float[] discs = new float[0];
+    private int nDisc = 0;
+
+    /** Ekranda cizili sembol dairelerini (x, y, yaricap; kucuk olcekte) bildirir. */
+    public void setSymbolDiscs(float[] d, int n) { discs = d; nDisc = n; }
+
+    /** Taranan ilk satir. Bunun ustundeki pikseller okunmaz. */
+    public int firstRow() { return (int) (ROI_TOP * h); }
+
+    /** Bir ogenin ustune cizilecek sembolun yaricapi (kucuk olcekte). */
+    public static float symbolRadius(Item it, float sizeFactor) {
+        return Math.min(it.w, it.h) * 0.5f * 0.55f * sizeFactor;
+    }
+
+    public Detector(int w, int h) {
+        this.w = w; this.h = h;
+        int n = w * h;
+        cls = new byte[n]; safe = new byte[n]; parent = new int[n];
+        minX = new int[n]; maxX = new int[n]; minY = new int[n]; maxY = new int[n]; area = new int[n];
+        roots = new int[n];
+    }
+
+    static byte classify(float hue, float s, float v, float luma) {
+        if (v < 0.33f) return 0;
+        if ((s < 0.12f && v >= 0.93f) || (s < 0.25f && v >= 0.95f && hue >= 170 && hue <= 215)) return WHITE;
+        if (s >= 0.12f && s < 0.45f && hue >= 280 && hue <= 315 && v >= 0.90f) return PINK;
+        if (s < 0.32f) return 0;
+        if ((hue >= 335 || hue <= 12) && s >= 0.5f) return (byte) (luma >= 0.435f ? SALMON : DKRED);
+        if (hue >= 13 && hue <= 43 && s >= 0.6f) return ORANGE;
+        if (hue >= 44 && hue <= 68 && s >= 0.5f) return YELLOW;
+        if (hue >= 69 && hue <= 100 && s >= 0.5f) return LIME;
+        if (hue >= 101 && hue <= 150 && s >= 0.45f) return (byte) (v < 0.62f ? DKGREEN : GREEN);
+        if (hue >= 170 && hue <= 200 && s >= 0.33f && v >= 0.9f) return CYAN;
+        if (hue >= 222 && hue <= 245 && s >= 0.65f) return BLUE;
+        if (hue >= 250 && hue <= 282 && s >= 0.5f) return PURPLE;
+        // oyunda su an gorunmeyen ama olasi yeni renkler (renk cemberindeki bosluklar)
+        if (hue >= 151 && hue <= 169 && s >= 0.45f) return TEAL;
+        // acik mavinin 201-221 derece kismi (ham/sRGB renk farki ve acik mavi blok golgesi): ayri etiketlenir, sonra acik maviye katilir
+        if (hue >= 201 && hue <= 221 && s >= 0.5f && v >= 0.78f) return AZURE_PART;
+        if (hue >= 283 && hue <= 334 && s >= 0.5f) return MAGENTA;
+        return 0;
+    }
+
+    private int find(int a) {
+        while (parent[a] != a) { parent[a] = parent[parent[a]]; a = parent[a]; }
+        return a;
+    }
+
+    private void union(int a, int b) {
+        int ra = find(a), rb = find(b);
+        if (ra == rb) return;
+        if (ra < rb) parent[rb] = ra; else parent[ra] = rb;
+    }
+
+    /** lab dizisindeki ayni etiketli pikselleri (2 piksellik bosluklari atlayarak) birlestirir. */
+    private int label(byte[] lab, int y0) {
+        Arrays.fill(parent, -1);
+        for (int y = y0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) { int i = row + x; if (lab[i] != 0) parent[i] = i; }
+        }
+        for (int y = y0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int i = row + x;
+                if (parent[i] < 0) continue;
+                for (int[] o : OFFS) {
+                    int nx = x + o[0], ny = y + o[1];
+                    if (nx < 0 || nx >= w || ny >= h) continue;
+                    int j = ny * w + nx;
+                    if (parent[j] >= 0 && lab[j] == lab[i]) union(i, j);
+                }
+            }
+        }
+        int nr = 0;
+        for (int y = y0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int i = row + x;
+                if (parent[i] < 0) continue;
+                int r = find(i);
+                if (r == i) {
+                    roots[nr++] = r;
+                    minX[r] = x; maxX[r] = x; minY[r] = y; maxY[r] = y; area[r] = 0;
+                }
+            }
+        }
+        for (int y = y0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int i = row + x;
+                if (parent[i] < 0) continue;
+                int r = find(i);
+                if (x < minX[r]) minX[r] = x;
+                if (x > maxX[r]) maxX[r] = x;
+                if (y < minY[r]) minY[r] = y;
+                if (y > maxY[r]) maxY[r] = y;
+                area[r]++;
+            }
+        }
+        return nr;
+    }
+
+    private static final class Cand {
+        float x, y, w, h, r; int cls; boolean ball; int area;
+    }
+
+    /** Sembol konulacak yerleri dondurur. Her ekranda calisir (ust %29 taranmaz). */
+    public List<Item> detect(int[] px) {
+        List<Item> out = new ArrayList<Item>();
+        int y0 = (int) (ROI_TOP * h);
+        Arrays.fill(cls, (byte) 0);
+        Arrays.fill(safe, (byte) 0);
+        int total = 0, safeN = 0;
+        for (int y = y0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                int c = px[i];
+                int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+                float v = mx / 255f;
+                float s = mx == 0 ? 0f : (mx - mn) / (float) mx;
+                float hue = 0f;
+                if (mx != mn) {
+                    float d = mx - mn;
+                    if (mx == r) hue = 60f * (((g - b) / d) % 6f);
+                    else if (mx == g) hue = 60f * ((b - r) / d + 2f);
+                    else hue = 60f * ((r - g) / d + 4f);
+                    if (hue < 0) hue += 360f;
+                }
+                total++;
+                float luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+                cls[i] = classify(hue, s, v, luma);
+                if (hue >= 190 && hue <= 215 && s >= 0.12f && s <= 0.32f && v >= 0.85f) { safe[i] = 1; safeN++; }
+            }
+        }
+        if (total == 0) return out;
+
+        // Kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
+        for (int di = 0; di < nDisc; di++) {
+            float cx = discs[di * 3], cy = discs[di * 3 + 1], dr = discs[di * 3 + 2];
+            int[] cnt = new int[16];
+            int inb = 0;
+            for (int a = 0; a < 16; a++) {
+                double ang = a * Math.PI / 8.0;
+                int sx = Math.round(cx + (float) Math.cos(ang) * dr * 1.5f);
+                int sy = Math.round(cy + (float) Math.sin(ang) * dr * 1.5f);
+                if (sx < 0 || sx >= w || sy < y0 || sy >= h) continue;
+                inb++;
+                cnt[cls[sy * w + sx]]++;
+            }
+            int best = 0, bc = 0;
+            for (int k = 1; k <= 15; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
+            byte fillCls = (inb > 0 && bc * 2 >= inb) ? (byte) best : 0;
+            float mr = dr * 1.3f;
+            int x0 = Math.max(0, (int) (cx - mr) - 1), x1 = Math.min(w - 1, (int) (cx + mr) + 1);
+            int yy0 = Math.max(y0, (int) (cy - mr) - 1), yy1 = Math.min(h - 1, (int) (cy + mr) + 1);
+            for (int yy = yy0; yy <= yy1; yy++)
+                for (int xx = x0; xx <= x1; xx++) {
+                    float ddx = xx - cx, ddy = yy - cy;
+                    if (ddx * ddx + ddy * ddy <= mr * mr) cls[yy * w + xx] = fillCls;
+                }
+        }
+
+        // kasa gibi buyuk soluk mavi bolgeleri disarida birak
+        int ns = safeN > 2200 ? label(safe, y0) : 0;
+        List<int[]> zones = new ArrayList<int[]>();
+        for (int k = 0; k < ns; k++) {
+            int r = roots[k];
+            if (area[r] > 2200) zones.add(new int[]{minX[r] - 2, minY[r] - 2, maxX[r] + 2, maxY[r] + 2});
+        }
+
+        int nr = label(cls, y0);
+        List<Cand> units = new ArrayList<Cand>();
+        List<Cand> balls = new ArrayList<Cand>();
+        for (int k = 0; k < nr; k++) {
+            int r = roots[k];
+            int bw = maxX[r] - minX[r] + 1, bh = maxY[r] - minY[r] + 1;
+            int a = area[r];
+            if (a < 40) continue;
+            int k0 = cls[r];
+            if (k0 == AZURE_PART) k0 = CYAN;
+            boolean touchesBottom = maxY[r] >= h - 1;
+            float fill = a / (float) (bw * bh);
+            boolean unit = bw >= 20 && bh >= 22 && bw <= 3.2f * bh && fill >= 0.45f && bw <= 140 && bh <= 140;
+            boolean slice = !unit && touchesBottom && bw >= 40 && bw <= 80 && bh >= 8 && fill >= 0.5f;
+            if (unit || slice) {
+                int nCols, nRows;
+                if (bw >= 52 && bw <= 74) { nCols = 1; nRows = Math.max(1, Math.round(bh / 28.5f)); }
+                else { nCols = Math.max(1, Math.round(bw / 42f)); nRows = Math.max(1, Math.round(bh / 41f)); }
+                float cw = bw / (float) nCols, ch = bh / (float) nRows;
+                for (int cy = 0; cy < nRows; cy++) {
+                    for (int cx = 0; cx < nCols; cx++) {
+                        float rx0 = minX[r] + cx * cw, ry0 = minY[r] + cy * ch;
+                        int ix0 = (int) (rx0 + cw * 0.25f), ix1 = (int) (rx0 + cw * 0.75f);
+                        int iy0 = (int) (ry0 + ch * 0.25f), iy1 = (int) (ry0 + ch * 0.75f);
+                        int cnt = 0, tot = 0;
+                        for (int yy = iy0; yy <= iy1 && yy < h; yy++) {
+                            for (int xx = ix0; xx <= ix1 && xx < w; xx++) {
+                                tot++;
+                                int j = yy * w + xx;
+                                if (parent[j] >= 0 && find(j) == r) cnt++;
+                            }
+                        }
+                        if (tot == 0 || cnt < 0.35f * tot) continue;
+                        Cand c = new Cand();
+                        c.x = rx0 + cw / 2f; c.y = ry0 + ch / 2f; c.w = cw; c.h = ch; c.cls = k0; c.area = a / (nCols * nRows);
+                        c.r = Math.min(cw, ch) / 2f; c.ball = false;
+                        units.add(c);
+                    }
+                }
+                continue;
+            }
+            if (bh > 150 || bw > 400) continue;
+            ballPeaks(r, k0, bw, bh, balls);
+        }
+
+        // buyuk parcalar once: ic ice gelen kucuk parcalari at
+        Collections.sort(units, new Comparator<Cand>() {
+            public int compare(Cand a, Cand b) { return Integer.compare(b.area, a.area); }
+        });
+        List<Cand> acc = new ArrayList<Cand>();
+        for (Cand c : units) {
+            if (inZone(zones, c.x, c.y)) continue;
+            boolean ok = true;
+            for (Cand a : acc) {
+                if (a.cls != c.cls && Math.abs(c.x - a.x) <= a.w / 2f + 1.5f && Math.abs(c.y - a.y) <= a.h / 2f + 1.5f) { ok = false; break; }
+                if (a.cls == c.cls && Math.abs(c.x - a.x) < a.w * 0.4f && Math.abs(c.y - a.y) < a.h * 0.4f) { ok = false; break; }
+            }
+            if (ok) acc.add(c);
+        }
+        Collections.sort(balls, new Comparator<Cand>() {
+            public int compare(Cand a, Cand b) { return Float.compare(b.r, a.r); }
+        });
+        List<Cand> accBalls = new ArrayList<Cand>();
+        for (Cand c : balls) {
+            if (inZone(zones, c.x, c.y)) continue;
+            boolean ok = true;
+            for (Cand a : acc) {
+                if (Math.abs(c.x - a.x) <= a.w / 2f + 1.5f && Math.abs(c.y - a.y) <= a.h / 2f + 1.5f) { ok = false; break; }
+            }
+            if (!ok) continue;
+            for (Cand a : accBalls) {
+                float d = (float) Math.hypot(c.x - a.x, c.y - a.y);
+                if (a.cls == c.cls) { if (d < 1.5f * Math.max(a.r, c.r)) { ok = false; break; } }
+                else if (d < 0.9f * a.r) { ok = false; break; }
+            }
+            if (ok) accBalls.add(c);
+        }
+        for (Cand c : acc) out.add(new Item(c.x, c.y, c.w, c.h, c.cls, false));
+        for (Cand c : accBalls) out.add(new Item(c.x, c.y, c.r * 2f, c.r * 2f, c.cls, true));
+        return out;
+    }
+
+    private static boolean inZone(List<int[]> zones, float x, float y) {
+        for (int[] z : zones) if (x >= z[0] && x <= z[2] && y >= z[1] && y <= z[3]) return true;
+        return false;
+    }
+
+    /** Kucuk parcalarda (toplar) uzaklik donusumu ile her topun merkezini bulur. */
+    private void ballPeaks(int root, int k0, int bw, int bh, List<Cand> outList) {
+        int pw = bw + 2, ph = bh + 2;
+        int[] d = new int[pw * ph];
+        int big = 1 << 20;
+        for (int yy = 0; yy < bh; yy++) {
+            for (int xx = 0; xx < bw; xx++) {
+                int j = (minY[root] + yy) * w + (minX[root] + xx);
+                d[(yy + 1) * pw + (xx + 1)] = (parent[j] >= 0 && find(j) == root) ? big : 0;
+            }
+        }
+        for (int y = 1; y <= bh; y++) {
+            for (int x = 1; x <= bw; x++) {
+                int i = y * pw + x;
+                if (d[i] == 0) continue;
+                int m = d[i];
+                m = Math.min(m, d[i - 1] + 3);
+                m = Math.min(m, d[i - pw] + 3);
+                m = Math.min(m, d[i - pw - 1] + 4);
+                m = Math.min(m, d[i - pw + 1] + 4);
+                d[i] = m;
+            }
+        }
+        for (int y = bh; y >= 1; y--) {
+            for (int x = bw; x >= 1; x--) {
+                int i = y * pw + x;
+                if (d[i] == 0) continue;
+                int m = d[i];
+                m = Math.min(m, d[i + 1] + 3);
+                m = Math.min(m, d[i + pw] + 3);
+                m = Math.min(m, d[i + pw + 1] + 4);
+                m = Math.min(m, d[i + pw - 1] + 4);
+                d[i] = m;
+            }
+        }
+        int dmax = 0;
+        for (int v : d) if (v > dmax) dmax = v;
+        float rmax = dmax / 3f;
+        if (rmax < 5.5f || rmax > 26f) return;
+        for (int y = 1; y <= bh; y++) {
+            for (int x = 1; x <= bw; x++) {
+                int i = y * pw + x;
+                int v = d[i];
+                if (v < 5.5f * 3) continue;
+                boolean peak = true;
+                for (int dy = -1; dy <= 1 && peak; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        if (d[i + dy * pw + dx] > v) { peak = false; break; }
+                if (!peak) continue;
+                Cand c = new Cand();
+                c.x = minX[root] + x - 1; c.y = minY[root] + y - 1; c.r = v / 3f; c.w = c.r * 2f; c.h = c.r * 2f;
+                c.cls = k0; c.ball = true; c.area = 0;
+                outList.add(c);
+            }
+        }
+    }
+}
