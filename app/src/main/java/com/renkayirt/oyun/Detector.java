@@ -30,9 +30,15 @@ public final class Detector {
     }
 
     private static final float ROI_TOP = 0.29f;
-    private static final int[][] OFFS = {{1, 0}, {2, 0}, {3, 0}, {0, 1}, {0, 2}, {0, 3}, {1, 1}, {2, 2}, {-1, 1}, {-2, 2}};
     // siki baglanti: sadece bitisik pikseller (bosluk atlama yok)
-    private static final boolean[] STRICT_SKIP = {false, true, true, false, true, true, false, true, false, true};
+    private static final int[] ALL_DX = {1, 2, 3, 0, 0, 0, 1, 2, -1, -2};
+    private static final int[] ALL_DY = {0, 0, 0, 1, 2, 3, 1, 2, 1, 2};
+    // siki baglantida sadece bitisik komsular: (1,0) (0,1) (1,1) (-1,1)
+    private static final int[] STRICT_DX = {1, 0, 1, -1};
+    private static final int[] STRICT_DY = {0, 1, 1, 1};
+    // ALL listesinde her ofsetin "asil" komsusu: asil komsu ayni etiketliyse bu baglanti zaten dolayli olarak var
+    // (ornegin (1,0) bagliysa (2,0) ve (3,0) o komsunun kendi baglantilariyla zaten ayni bilesende). -1: asil
+    private static final int[] ALL_PRIMARY = {-1, 0, 0, -1, 3, 3, -1, 6, -1, 8};
 
     private final int w, h;
     private final byte[] cls;
@@ -42,6 +48,12 @@ public final class Detector {
     private final int[] parent;
     private final int[] minX, maxX, minY, maxY, area;
     private final int[] roots;
+    private final int[] linAll = new int[ALL_DX.length];
+    private final int[] linStrict = new int[STRICT_DX.length];
+    // renk -> sinif onbellegi (ayni renk tekrar tekrar hesaplanmasin; sonuc renkten baska seye bagli degil)
+    private static final int CACHE_BITS = 15;
+    private final int[] ctab = new int[2 << CACHE_BITS]; // [anahtar+1, deger] ciftleri
+    private final int[] discCnt = new int[64];
 
     private float[] discs = new float[0];
     private int nDisc = 0;
@@ -69,6 +81,32 @@ public final class Detector {
         cls = new byte[n]; safe = new byte[n]; alt = new byte[n]; split = new byte[n]; parent = new int[n];
         minX = new int[n]; maxX = new int[n]; minY = new int[n]; maxY = new int[n]; area = new int[n];
         roots = new int[n];
+        for (int k = 0; k < ALL_DX.length; k++) linAll[k] = ALL_DY[k] * w + ALL_DX[k];
+        for (int k = 0; k < STRICT_DX.length; k++) linStrict[k] = STRICT_DY[k] * w + STRICT_DX[k];
+    }
+
+    /** Tek bir rengin (24 bit RGB) sinifi: dusuk 8 bit sinif, sonraki 8 bit alt isareti, bit 16 guvenli bolge. */
+    private static int classifyPixel(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        float v = mx / 255f;
+        if (v < 0.33f) return 0; // cok koyu: hicbir sinif degil
+        float s = mx == 0 ? 0f : (mx - mn) / (float) mx;
+        if (s < 0.12f) return v >= 0.93f ? WHITE : 0; // gri/beyaz: ton hesabina gerek yok
+        float hue = 0f;
+        if (mx != mn) {
+            float d = mx - mn;
+            if (mx == r) hue = 60f * ((g - b) / d); // (g-b)/d her zaman -1..1 arasi, % 6 bir sey degistirmez
+            else if (mx == g) hue = 60f * ((b - r) / d + 2f);
+            else hue = 60f * ((r - g) / d + 4f);
+            if (hue < 0) hue += 360f;
+        }
+        float luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+        byte base = classifyBase(hue, s, v, luma);
+        byte cc = refine(base, hue, s, v);
+        int a = cc != base ? (base | 0x80) : 0;
+        int sf = (hue >= 190 && hue <= 215 && s >= 0.12f && s <= 0.32f && v >= 0.85f) ? 1 : 0;
+        return (cc & 0xFF) | (a << 8) | (sf << 16);
     }
 
     /**
@@ -132,25 +170,48 @@ public final class Detector {
         if (ra < rb) parent[rb] = ra; else parent[ra] = rb;
     }
 
-    /** lab dizisindeki ayni etiketli pikselleri (2 piksellik bosluklari atlayarak) birlestirir. */
+    /**
+     * lab dizisindeki ayni etiketli pikselleri (kucuk bosluklari atlayarak) birlestirir.
+     * Kok her zaman bilesenin en kucuk indisli pikselidir; sonunda tum pikseller dogrudan kokune bakar.
+     */
     private int label(byte[] lab, int y0, boolean strict) {
         Arrays.fill(parent, -1);
+        int n = w * h;
+        for (int i = y0 * w; i < n; i++) if (lab[i] != 0) parent[i] = i;
+        final int[] dx = strict ? STRICT_DX : ALL_DX;
+        final int[] dy = strict ? STRICT_DY : ALL_DY;
+        final int[] lin = strict ? linStrict : linAll;
+        final int no = dx.length;
         for (int y = y0; y < h; y++) {
             int row = y * w;
-            for (int x = 0; x < w; x++) { int i = row + x; if (lab[i] != 0) parent[i] = i; }
-        }
-        for (int y = y0; y < h; y++) {
-            int row = y * w;
+            boolean yin = y + 3 < h;
             for (int x = 0; x < w; x++) {
                 int i = row + x;
                 if (parent[i] < 0) continue;
-                for (int oi = 0; oi < OFFS.length; oi++) {
-                    if (strict && STRICT_SKIP[oi]) continue;
-                    int[] o = OFFS[oi];
-                    int nx = x + o[0], ny = y + o[1];
-                    if (nx < 0 || nx >= w || ny >= h) continue;
-                    int j = ny * w + nx;
-                    if (parent[j] >= 0 && lab[j] == lab[i]) union(i, j);
+                byte li = lab[i];
+                boolean inner = yin && x >= 2 && x + 3 < w;
+                int ri = -1;
+                int linked = 0;
+                for (int oi = 0; oi < no; oi++) {
+                    if (!strict) {
+                        int pr = ALL_PRIMARY[oi];
+                        if (pr >= 0 && ((linked >> pr) & 1) != 0) continue;
+                    }
+                    int j;
+                    if (inner) {
+                        j = i + lin[oi];
+                    } else {
+                        int nx = x + dx[oi], ny = y + dy[oi];
+                        if (nx < 0 || nx >= w || ny >= h) continue;
+                        j = ny * w + nx;
+                    }
+                    if (parent[j] < 0 || lab[j] != li) continue;
+                    linked |= 1 << oi;
+                    if (ri < 0) ri = find(i);
+                    int rj = parent[j];
+                    if (rj != j) rj = find(j);
+                    if (rj == ri) continue;
+                    if (ri < rj) { parent[rj] = ri; } else { parent[ri] = rj; ri = rj; }
                 }
             }
         }
@@ -159,25 +220,20 @@ public final class Detector {
             int row = y * w;
             for (int x = 0; x < w; x++) {
                 int i = row + x;
-                if (parent[i] < 0) continue;
-                int r = find(i);
-                if (r == i) {
-                    roots[nr++] = r;
-                    minX[r] = x; maxX[r] = x; minY[r] = y; maxY[r] = y; area[r] = 0;
+                int p = parent[i];
+                if (p < 0) continue;
+                if (p == i) {
+                    roots[nr++] = i;
+                    minX[i] = x; maxX[i] = x; minY[i] = y; maxY[i] = y; area[i] = 1;
+                } else {
+                    int r = parent[p]; // p < i, zaten islendi: dogrudan kok
+                    parent[i] = r;
+                    if (x < minX[r]) minX[r] = x;
+                    if (x > maxX[r]) maxX[r] = x;
+                    if (y < minY[r]) minY[r] = y;
+                    if (y > maxY[r]) maxY[r] = y;
+                    area[r]++;
                 }
-            }
-        }
-        for (int y = y0; y < h; y++) {
-            int row = y * w;
-            for (int x = 0; x < w; x++) {
-                int i = row + x;
-                if (parent[i] < 0) continue;
-                int r = find(i);
-                if (x < minX[r]) minX[r] = x;
-                if (x > maxX[r]) maxX[r] = x;
-                if (y < minY[r]) minY[r] = y;
-                if (y > maxY[r]) maxY[r] = y;
-                area[r]++;
             }
         }
         return nr;
@@ -193,30 +249,31 @@ public final class Detector {
         int y0 = (int) (ROI_TOP * h);
         Arrays.fill(cls, (byte) 0);
         Arrays.fill(safe, (byte) 0);
-        int total = 0, safeN = 0;
+        int total = (h - y0) * w, safeN = 0;
+        int prevC = -1, prevPk = 0;
         for (int y = y0; y < h; y++) {
+            int row = y * w;
             for (int x = 0; x < w; x++) {
-                int i = y * w + x;
-                int c = px[i];
-                int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-                int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
-                float v = mx / 255f;
-                float s = mx == 0 ? 0f : (mx - mn) / (float) mx;
-                float hue = 0f;
-                if (mx != mn) {
-                    float d = mx - mn;
-                    if (mx == r) hue = 60f * (((g - b) / d) % 6f);
-                    else if (mx == g) hue = 60f * ((b - r) / d + 2f);
-                    else hue = 60f * ((r - g) / d + 4f);
-                    if (hue < 0) hue += 360f;
+                int i = row + x;
+                int c = px[i] & 0xFFFFFF;
+                int pk;
+                if (c == prevC) {
+                    pk = prevPk;
+                } else {
+                    int hs = ((c * 0x9E3779B1) >>> (32 - CACHE_BITS)) << 1;
+                    if (ctab[hs] == c + 1) {
+                        pk = ctab[hs + 1];
+                    } else {
+                        pk = classifyPixel(c);
+                        ctab[hs] = c + 1;
+                        ctab[hs + 1] = pk;
+                    }
+                    prevC = c;
+                    prevPk = pk;
                 }
-                total++;
-                float luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
-                byte base = classifyBase(hue, s, v, luma);
-                byte cc = refine(base, hue, s, v);
-                cls[i] = cc;
-                alt[i] = cc != base ? (byte) (base | 0x80) : 0;
-                if (hue >= 190 && hue <= 215 && s >= 0.12f && s <= 0.32f && v >= 0.85f) { safe[i] = 1; safeN++; }
+                cls[i] = (byte) pk;
+                alt[i] = (byte) (pk >> 8);
+                if ((pk & 0x10000) != 0) { safe[i] = 1; safeN++; }
             }
         }
         if (total == 0) return out;
@@ -245,7 +302,8 @@ public final class Detector {
         // Kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
         for (int di = 0; di < nDisc; di++) {
             float cx = discs[di * 4], cy = discs[di * 4 + 1], dr = discs[di * 4 + 2];
-            int[] cnt = new int[64];
+            int[] cnt = discCnt;
+            Arrays.fill(cnt, 0);
             int inb = 0;
             for (int a = 0; a < 16; a++) {
                 double ang = a * Math.PI / 8.0;

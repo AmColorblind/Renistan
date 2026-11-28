@@ -93,6 +93,11 @@ public class CaptureService extends Service {
     private int statFrames, statScans, statReadN;
     private long statDetNs, statReadNs, statLastTick;
     private String lastDet = "-", lastRead = "-";
+    // Yakalama durdu mu (baska bir ekran kaydi vb.): kare gelmiyor
+    private volatile boolean lost;
+    private int zeroTicks;
+    private boolean wideApplied;
+    private volatile boolean beat; // dugmede her saniye degisen minik nokta: ekran sakinken de kare uretir
     private final Runnable statsRun = new Runnable() {
         @Override
         public void run() {
@@ -248,7 +253,8 @@ public class CaptureService extends Service {
         int size = Math.round(52 * getResources().getDisplayMetrics().density);
         btnSize = size;
         showStats = prefs.getBoolean("olcum", true);
-        buttonParams = new WindowManager.LayoutParams(showStats ? Math.round(size * 2.45f) : size, size,
+        wideApplied = showStats;
+        buttonParams =new WindowManager.LayoutParams(showStats ? Math.round(size * 2.45f) : size, size,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
@@ -262,12 +268,55 @@ public class CaptureService extends Service {
     /** Olcum yazisi acik/kapali olunca dugme penceresinin genisligini ayarlar (ana is parcacigi). */
     private void applyButtonSize() {
         if (button == null || wm == null || buttonParams == null) return;
-        buttonParams.width = showStats ? Math.round(btnSize * 2.45f) : btnSize;
+        buttonParams.width = wideApplied ? Math.round(btnSize * 2.45f) : btnSize;
         buttonParams.height = btnSize;
         try {
             wm.updateViewLayout(button, buttonParams);
         } catch (Exception e) {
             // yoksay
+        }
+    }
+
+    /**
+     * Saniyede bir (bg thread): hic kare gelmiyorsa yakalama durmustur (ornegin baska bir ekran kaydi basladi).
+     * Donmus simgeleri sil, uyar, ara sira yakalamayi yeniden baglamayi dene. Kare gelince kendiliginden duzelir.
+     */
+    private void checkLost() {
+        beat = !beat;
+        boolean expect = symbolsOn && !prefs.getBoolean("tasarruf", false)
+                && (power == null || power.isInteractive()); // ekran kapaliyken kare gelmemesi normal
+        if (expect && statFrames == 0) zeroTicks++; else zeroTicks = 0;
+        boolean nowLost = expect && zeroTicks >= 3;
+        if (nowLost) {
+            if (!lost) {
+                lost = true;
+                lastItems = Collections.emptyList();
+                discsA = new float[0];
+                discsB = new float[0];
+                stabilizer.reset();
+                overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(CaptureService.this,
+                                "Ekran yakalama durdu (başka bir ekran kaydı olabilir). Uygulamayı açıp 2. adımla yeniden başlat.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+            if (zeroTicks % 4 == 3) {
+                try {
+                    if (virtualDisplay != null && readerSurface != null) {
+                        virtualDisplay.setSurface(null);
+                        virtualDisplay.setSurface(readerSurface);
+                    }
+                } catch (Exception e) {
+                    // yoksay
+                }
+            }
+        } else if (lost) {
+            lost = false;
+            hasHash = false; // simgeler hemen geri gelsin
         }
     }
 
@@ -277,6 +326,7 @@ public class CaptureService extends Service {
         long now = SystemClock.uptimeMillis();
         long el = Math.max(1, now - statLastTick);
         statLastTick = now;
+        checkLost();
         if (statScans > 0) lastDet = String.format(java.util.Locale.US, "%.1f", statDetNs / 1e6f / statScans);
         if (statReadN > 0) lastRead = String.format(java.util.Locale.US, "%.1f", statReadNs / 1e6f / statReadN);
         statLines = new String[]{
@@ -294,9 +344,10 @@ public class CaptureService extends Service {
             @Override
             public void run() {
                 if (destroyed || button == null) return;
-                boolean on = prefs.getBoolean("olcum", true);
-                if (on != showStats) {
-                    showStats = on;
+                showStats = prefs.getBoolean("olcum", true);
+                boolean wide = showStats || lost;
+                if (wide != wideApplied) {
+                    wideApplied = wide;
                     applyButtonSize();
                 }
                 int[] loc = new int[2];
@@ -305,7 +356,7 @@ public class CaptureService extends Service {
                 btnScrY = loc[1];
                 btnScrW = button.getWidth();
                 btnScrH = button.getHeight();
-                if (showStats) button.invalidate();
+                button.invalidate(); // minik nokta da her saniye degisir
             }
         });
         bg.postDelayed(statsRun, 1000);
@@ -498,7 +549,7 @@ public class CaptureService extends Service {
             int hash = 17;
             // Olcum yazisi her saniye degisir; dugme bolgesi "ekran degisti mi" kontrolune girmesin
             int bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
-            if (showStats && btnScrW > 0) {
+            if (btnScrW > 0) {
                 bx0 = Math.max(0, (int) (btnScrX * (float) capW / realW) - 1);
                 bx1 = Math.min(capW, (int) Math.ceil((btnScrX + btnScrW) * (float) capW / realW) + 1);
                 by0 = Math.max(0, (int) (btnScrY * (float) capH / realH) - 1);
@@ -654,17 +705,24 @@ public class CaptureService extends Service {
             p.setFakeBoldText(true);
             p.setTextSize(w * 0.3f);
             c.drawText(svc.symbolsOn ? "ON" : "OFF", cx, cx - (p.descent() + p.ascent()) / 2f, p);
-            if (svc.showStats && getWidth() > w * 1.5f) {
-                // olcum yazisi: dugmenin sag yaninda 5 satir
+            // her saniye renk degistiren minik nokta: ekran sakin olsa da kare uretir (yakalama canli mi anlasilsin)
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(svc.beat ? 0xFF2E2E2E : 0xFF242424);
+            c.drawCircle(cx, cx + w * 0.27f, w * 0.03f, p);
+            boolean warn = svc.lost;
+            if ((svc.showStats || warn) && getWidth() > w * 1.5f) {
+                // olcum yazisi (ya da uyari): dugmenin sag yaninda
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(0xB0202020);
                 c.drawRoundRect(w + 2f, 2f, getWidth() - 1f, w - 2f, w * 0.1f, w * 0.1f, p);
                 p.setTextAlign(Paint.Align.LEFT);
-                p.setFakeBoldText(false);
-                p.setColor(0xFFB8B8B8);
+                p.setFakeBoldText(warn);
+                p.setColor(warn ? 0xFFFF9A9A : 0xFFB8B8B8);
                 p.setTextSize(w * 0.165f);
                 float lineH = w * 0.2f;
-                String[] ls = svc.statLines;
+                String[] ls = warn
+                        ? new String[]{"Yakalama durdu", "uygulamayı aç,", "yeniden başlat"}
+                        : svc.statLines;
                 float y0 = (w - ls.length * lineH) / 2f - p.ascent();
                 for (int i = 0; i < ls.length; i++) {
                     c.drawText(ls[i], w + w * 0.1f, y0 + i * lineH, p);
