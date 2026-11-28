@@ -179,6 +179,22 @@ public class MainActivity extends Activity {
                 + "Bu telefonda çalışmazsa kendi kendine kapanır.", 13, false);
         saveInfo.setTextColor(0xFFB0B0B0);
 
+        CheckBox statBox = new CheckBox(this);
+        statBox.setText("Ölçüm yazısını göster");
+        statBox.setTextColor(0xFFFFFFFF);
+        statBox.setChecked(prefs.getBoolean("olcum", true));
+        statBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                prefs.edit().putBoolean("olcum", on).apply();
+            }
+        });
+        root.addView(statBox);
+        TextView statInfo = label(root, "ON/OFF düğmesinin yanındaki 5 satır: tarama = bir taramanın süresi, "
+                + "okuma = ekranı okuma süresi, tarama/sn = saniyede kaç tarama, "
+                + "kare/sn = sistemin saniyede verdiği kare, ara = taramalar arası bekleme.", 13, false);
+        statInfo.setTextColor(0xFFB0B0B0);
+
         label(root, "Simge listesi", 18, true);
         root.addView(new LegendView(this));
 

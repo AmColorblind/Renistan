@@ -84,6 +84,22 @@ public class CaptureService extends Service {
     private final Stabilizer stabilizer = new Stabilizer();
     private volatile boolean resetStab;
 
+    // Olcum yazisi (dugmenin yaninda): tarama suresi, okuma suresi, tarama/sn, kare/sn, bekleme
+    private int btnSize;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private volatile boolean showStats = true;
+    private volatile String[] statLines = new String[]{"tarama -", "okuma -", "- tarama/sn", "- kare/sn", "ara -"};
+    private volatile int btnScrX, btnScrY, btnScrW, btnScrH; // dugmenin ekrandaki yeri
+    private int statFrames, statScans, statReadN;
+    private long statDetNs, statReadNs, statLastTick;
+    private String lastDet = "-", lastRead = "-";
+    private final Runnable statsRun = new Runnable() {
+        @Override
+        public void run() {
+            statsTick();
+        }
+    };
+
     // Deneysel guc tasarrufu: kareler arasinda ekran yakalamayi durdurur (hepsi bg thread'inde)
     private static final long WATCHDOG_MS = 1500;
     private Surface readerSurface;
@@ -160,6 +176,8 @@ public class CaptureService extends Service {
 
             addOverlay();
             addButton();
+            statLastTick = SystemClock.uptimeMillis();
+            bg.postDelayed(statsRun, 1000);
 
             reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
             reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
@@ -228,7 +246,9 @@ public class CaptureService extends Service {
 
     private void addButton() {
         int size = Math.round(52 * getResources().getDisplayMetrics().density);
-        buttonParams = new WindowManager.LayoutParams(size, size,
+        btnSize = size;
+        showStats = prefs.getBoolean("olcum", true);
+        buttonParams = new WindowManager.LayoutParams(showStats ? Math.round(size * 2.45f) : size, size,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
@@ -237,6 +257,58 @@ public class CaptureService extends Service {
         buttonParams.y = Math.round(realH * 0.20f);
         button = new FloatButton(this);
         wm.addView(button, buttonParams);
+    }
+
+    /** Olcum yazisi acik/kapali olunca dugme penceresinin genisligini ayarlar (ana is parcacigi). */
+    private void applyButtonSize() {
+        if (button == null || wm == null || buttonParams == null) return;
+        buttonParams.width = showStats ? Math.round(btnSize * 2.45f) : btnSize;
+        buttonParams.height = btnSize;
+        try {
+            wm.updateViewLayout(button, buttonParams);
+        } catch (Exception e) {
+            // yoksay
+        }
+    }
+
+    /** Saniyede bir (bg thread): sayaclari yazilara cevirir, dugmeyi yeniler. */
+    private void statsTick() {
+        if (destroyed || bg == null) return;
+        long now = SystemClock.uptimeMillis();
+        long el = Math.max(1, now - statLastTick);
+        statLastTick = now;
+        if (statScans > 0) lastDet = String.format(java.util.Locale.US, "%.1f", statDetNs / 1e6f / statScans);
+        if (statReadN > 0) lastRead = String.format(java.util.Locale.US, "%.1f", statReadNs / 1e6f / statReadN);
+        statLines = new String[]{
+                "tarama " + lastDet + " ms",
+                "okuma " + lastRead + " ms",
+                String.format(java.util.Locale.US, "%.1f", statScans * 1000f / el) + " tarama/sn",
+                Math.round(statFrames * 1000f / el) + " kare/sn",
+                "ara " + curGap + " ms"};
+        statFrames = 0;
+        statScans = 0;
+        statReadN = 0;
+        statDetNs = 0;
+        statReadNs = 0;
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                if (destroyed || button == null) return;
+                boolean on = prefs.getBoolean("olcum", true);
+                if (on != showStats) {
+                    showStats = on;
+                    applyButtonSize();
+                }
+                int[] loc = new int[2];
+                button.getLocationOnScreen(loc);
+                btnScrX = loc[0];
+                btnScrY = loc[1];
+                btnScrW = button.getWidth();
+                btnScrH = button.getHeight();
+                if (showStats) button.invalidate();
+            }
+        });
+        bg.postDelayed(statsRun, 1000);
     }
 
     void toggle() {
@@ -400,6 +472,7 @@ public class CaptureService extends Service {
             img = r.acquireLatestImage();
             if (img == null) return false;
             got = true;
+            statFrames++;
             saveMode = prefs.getBoolean("tasarruf", false);
             int speed = prefs.getInt("hiz", 1);
             long gap = speed == 0 ? 250 : (speed == 1 ? 165 : 100);
@@ -423,17 +496,29 @@ public class CaptureService extends Service {
             IntBuffer ib = buf.asIntBuffer();
             int rowInts = plane.getRowStride() / 4;
             int hash = 17;
+            // Olcum yazisi her saniye degisir; dugme bolgesi "ekran degisti mi" kontrolune girmesin
+            int bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
+            if (showStats && btnScrW > 0) {
+                bx0 = Math.max(0, (int) (btnScrX * (float) capW / realW) - 1);
+                bx1 = Math.min(capW, (int) Math.ceil((btnScrX + btnScrW) * (float) capW / realW) + 1);
+                by0 = Math.max(0, (int) (btnScrY * (float) capH / realH) - 1);
+                by1 = Math.min(capH, (int) Math.ceil((btnScrY + btnScrH) * (float) capH / realH) + 1);
+            }
+            long tr0 = System.nanoTime();
             for (int y = detector.firstRow(); y < capH; y++) {
                 ib.position(y * rowInts);
                 ib.get(rowBuf, 0, capW);
                 int o = y * capW;
+                boolean inBand = y >= by0 && y < by1;
                 for (int x = 0; x < capW; x++) {
                     int v = rowBuf[x]; // bellekte R,G,B,A sirasi: int olarak A B G R
                     int px = 0xFF000000 | (v & 0xFF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF);
                     pixels[o + x] = px;
-                    hash = hash * 31 + px;
+                    if (!(inBand && x >= bx0 && x < bx1)) hash = hash * 31 + px;
                 }
             }
+            statReadNs += System.nanoTime() - tr0;
+            statReadN++;
             if (hasHash && hash == lastHash) return true; // ekran ayni, bos yere tarama yapma
             lastHash = hash;
             hasHash = true;
@@ -449,9 +534,12 @@ public class CaptureService extends Service {
             }
             detector.setSymbolDiscs(all, all.length / 4);
 
+            long td0 = System.nanoTime();
             List<Detector.Item> raw = detector.detect(pixels);
             if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;
             List<Detector.Item> items = stabilizer.update(raw); // taramadan taramaya titremeyi yumusat
+            statDetNs += System.nanoTime() - td0;
+            statScans++;
             if (saveMode && raw.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
                 // tasarruf modunda tek bos kare (yeniden baglanma sonrasi) simgeleri silmesin
                 lastCostMs = SystemClock.uptimeMillis() - t0;
@@ -551,7 +639,7 @@ public class CaptureService extends Service {
 
         @Override
         protected void onDraw(Canvas c) {
-            float w = getWidth();
+            float w = svc.btnSize > 0 ? svc.btnSize : getWidth();
             float cx = w / 2f;
             float r = w / 2f - 3f;
             p.setStyle(Paint.Style.FILL);
@@ -566,6 +654,22 @@ public class CaptureService extends Service {
             p.setFakeBoldText(true);
             p.setTextSize(w * 0.3f);
             c.drawText(svc.symbolsOn ? "ON" : "OFF", cx, cx - (p.descent() + p.ascent()) / 2f, p);
+            if (svc.showStats && getWidth() > w * 1.5f) {
+                // olcum yazisi: dugmenin sag yaninda 5 satir
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xB0202020);
+                c.drawRoundRect(w + 2f, 2f, getWidth() - 1f, w - 2f, w * 0.1f, w * 0.1f, p);
+                p.setTextAlign(Paint.Align.LEFT);
+                p.setFakeBoldText(false);
+                p.setColor(0xFFB8B8B8);
+                p.setTextSize(w * 0.165f);
+                float lineH = w * 0.2f;
+                String[] ls = svc.statLines;
+                float y0 = (w - ls.length * lineH) / 2f - p.ascent();
+                for (int i = 0; i < ls.length; i++) {
+                    c.drawText(ls[i], w + w * 0.1f, y0 + i * lineH, p);
+                }
+            }
         }
 
         @Override
