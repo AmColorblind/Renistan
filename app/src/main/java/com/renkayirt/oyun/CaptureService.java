@@ -24,12 +24,14 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
@@ -79,6 +81,30 @@ public class CaptureService extends Service {
     private volatile boolean symbolsOn = true;
     private volatile float[] discsA = new float[0];
     private volatile float[] discsB = new float[0];
+
+    // Deneysel guc tasarrufu: kareler arasinda ekran yakalamayi durdurur (hepsi bg thread'inde)
+    private static final long WATCHDOG_MS = 1500;
+    private Surface readerSurface;
+    private boolean saveMode;
+    private boolean saveBroken;
+    private boolean saveWorked;
+    private boolean paused;
+    private boolean resumePending;
+    private int watchdogMiss;
+    private int saveFails;
+    private long curGap = 165;
+    private final Runnable resumeRun = new Runnable() {
+        @Override
+        public void run() {
+            doResume();
+        }
+    };
+    private final Runnable watchdogRun = new Runnable() {
+        @Override
+        public void run() {
+            watchdogCheck();
+        }
+    };
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -140,8 +166,9 @@ public class CaptureService extends Service {
                     onFrame(r);
                 }
             }, bg);
+            readerSurface = reader.getSurface();
             virtualDisplay = projection.createVirtualDisplay("RenkAyirt", capW, capH, dm.densityDpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, bg);
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, readerSurface, null, bg);
         } catch (Exception e) {
             Toast.makeText(this, "Başlatılamadı: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
             stopSelf();
@@ -220,8 +247,102 @@ public class CaptureService extends Service {
             discsA = new float[0];
             discsB = new float[0];
             overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
+        } else if (bg != null) {
+            bg.post(resumeRun); // tasarruf modunda durmus olabilir, hemen uyandir
         }
         button.invalidate();
+    }
+
+    // ---- Deneysel guc tasarrufu (bg thread) ----
+
+    private void doResume() {
+        if (destroyed || virtualDisplay == null || !paused) return;
+        bg.removeCallbacks(resumeRun);
+        try {
+            virtualDisplay.setSurface(readerSurface);
+        } catch (Exception e) {
+            giveUpSave();
+            return;
+        }
+        paused = false;
+        resumePending = true;
+        watchdogMiss = 0;
+        bg.removeCallbacks(watchdogRun);
+        bg.postDelayed(watchdogRun, WATCHDOG_MS);
+    }
+
+    /**
+     * Yeniden baglandi ama kare gelmedi: ekran duruyor olabilir. Ekrani kendimiz bir kez
+     * yeniden cizdirerek (dugme) kare zorlariz. Zorlamaya ragmen kare gelmezse mod calismiyordur.
+     */
+    private void watchdogCheck() {
+        if (destroyed || virtualDisplay == null || !resumePending) return;
+        watchdogMiss++;
+        if (watchdogMiss >= 2 && !saveWorked) {
+            saveFails++;
+            if (saveFails >= 3) {
+                giveUpSave();
+                return;
+            }
+        }
+        try {
+            virtualDisplay.setSurface(null);
+            virtualDisplay.setSurface(readerSurface);
+        } catch (Exception e) {
+            giveUpSave();
+            return;
+        }
+        FloatButton b = button;
+        if (b != null) b.postInvalidate(); // ekran ici degisiklik: yeni kare uretir
+        bg.postDelayed(watchdogRun, WATCHDOG_MS);
+    }
+
+    /** Modu kapatir, yakalamayi kalici olarak acik birakir. */
+    private void giveUpSave() {
+        saveBroken = true;
+        bg.removeCallbacks(resumeRun);
+        bg.removeCallbacks(watchdogRun);
+        resumePending = false;
+        try {
+            if (virtualDisplay != null && readerSurface != null) virtualDisplay.setSurface(readerSurface);
+        } catch (Exception e) {
+            // yoksay
+        }
+        paused = false;
+        prefs.edit().putBoolean("tasarruf", false).apply();
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                Toast.makeText(CaptureService.this,
+                        "Güç tasarrufu modu bu telefonda çalışmadı, kapattım", Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    /** Kare islendikten sonra: tasarruf modundaysa yakalamayi bir sure durdur. */
+    private void afterFrame() {
+        if (resumePending) {
+            resumePending = false;
+            saveWorked = true;
+            saveFails = 0;
+            bg.removeCallbacks(watchdogRun);
+        }
+        if (!saveMode || saveBroken || destroyed || virtualDisplay == null || paused) return;
+        long delay;
+        if (!symbolsOn) {
+            delay = 500;
+        } else {
+            delay = Math.max(40, curGap - (SystemClock.uptimeMillis() - lastProc));
+        }
+        try {
+            virtualDisplay.setSurface(null);
+        } catch (Exception e) {
+            giveUpSave();
+            return;
+        }
+        paused = true;
+        bg.removeCallbacks(resumeRun);
+        bg.postDelayed(resumeRun, delay);
     }
 
     void openSettings() {
@@ -265,10 +386,18 @@ public class CaptureService extends Service {
     }
 
     private void onFrame(ImageReader r) {
+        if (processFrame(r)) afterFrame();
+    }
+
+    /** Dondurur: kare alindi mi (alindiysa tasarruf modu durdurma karari verir). */
+    private boolean processFrame(ImageReader r) {
         Image img = null;
+        boolean got = false;
         try {
             img = r.acquireLatestImage();
-            if (img == null) return;
+            if (img == null) return false;
+            got = true;
+            saveMode = prefs.getBoolean("tasarruf", false);
             int speed = prefs.getInt("hiz", 1);
             long gap = speed == 0 ? 250 : (speed == 1 ? 165 : 100);
             long now = SystemClock.uptimeMillis();
@@ -279,9 +408,10 @@ public class CaptureService extends Service {
             if (emptyStreak > 4) gap *= 3; // renkli bir sey yoksa seyrek tara
             gap *= heatMult; // telefon isindiysa ya da pil azsa yavasla
             gap = Math.max(gap, lastCostMs * 4); // islemci en fazla yaklasik %25 mesgul olsun
-            if (now - lastProc < gap) return;
+            curGap = gap;
+            if (now - lastProc < gap) return true;
             lastProc = now;
-            if (!symbolsOn) return;
+            if (!symbolsOn) return true;
             long t0 = now;
 
             Image.Plane plane = img.getPlanes()[0];
@@ -301,7 +431,7 @@ public class CaptureService extends Service {
                     hash = hash * 31 + px;
                 }
             }
-            if (hasHash && hash == lastHash) return; // ekran ayni, bos yere tarama yapma
+            if (hasHash && hash == lastHash) return true; // ekran ayni, bos yere tarama yapma
             lastHash = hash;
             hasHash = true;
 
@@ -314,6 +444,11 @@ public class CaptureService extends Service {
 
             List<Detector.Item> items = detector.detect(pixels);
             if (items.isEmpty()) emptyStreak++; else emptyStreak = 0;
+            if (saveMode && items.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
+                // tasarruf modunda tek bos kare (yeniden baglanma sonrasi) simgeleri silmesin
+                lastCostMs = SystemClock.uptimeMillis() - t0;
+                return true;
+            }
             int style = prefs.getInt("stil", 0);
             float sf = prefs.getInt("boyut", 100) / 100f;
             float[] nd = new float[items.size() * 3];
@@ -336,12 +471,20 @@ public class CaptureService extends Service {
         } finally {
             if (img != null) img.close();
         }
+        return got;
     }
 
     @Override
     public void onDestroy() {
         destroyed = true;
         super.onDestroy();
+        if (bg != null) {
+            try {
+                bg.removeCallbacksAndMessages(null);
+            } catch (Exception e) {
+                // yoksay
+            }
+        }
         try {
             if (reader != null) reader.setOnImageAvailableListener(null, null);
         } catch (Exception e) {

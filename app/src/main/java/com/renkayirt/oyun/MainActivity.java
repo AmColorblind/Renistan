@@ -15,6 +15,8 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -30,6 +32,7 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIF = 2;
     private SharedPreferences prefs;
     private TextView status;
+    private CheckBox saveBox;
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -161,6 +164,21 @@ public class MainActivity extends Activity {
         });
         root.addView(speeds);
 
+        saveBox = new CheckBox(this);
+        saveBox.setText("Güç tasarrufu modu (deneysel)");
+        saveBox.setTextColor(0xFFFFFFFF);
+        saveBox.setChecked(prefs.getBoolean("tasarruf", false));
+        saveBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                prefs.edit().putBoolean("tasarruf", on).apply();
+            }
+        });
+        root.addView(saveBox);
+        TextView saveInfo = label(root, "Kareler arasında ekran yakalamayı durdurur, telefon daha az ısınır. "
+                + "Bu telefonda çalışmazsa kendi kendine kapanır.", 13, false);
+        saveInfo.setTextColor(0xFFB0B0B0);
+
         label(root, "Simge listesi", 18, true);
         root.addView(new LegendView(this));
 
@@ -178,6 +196,7 @@ public class MainActivity extends Activity {
         status.setText(Settings.canDrawOverlays(this)
                 ? "Üstte gösterme izni: VAR"
                 : "Üstte gösterme izni: YOK (1. adımı yap)");
+        if (saveBox != null) saveBox.setChecked(prefs.getBoolean("tasarruf", false)); // servis kapatmis olabilir
     }
 
     @Override
@@ -196,7 +215,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 12 rengin simgesini ve adini listeler. */
+    /** Tum renklerin simgesini ve adini listeler. */
     static final class LegendView extends View {
         private final Paint shapePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);

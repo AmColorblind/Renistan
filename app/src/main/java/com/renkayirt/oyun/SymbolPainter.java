@@ -9,11 +9,11 @@ final class SymbolPainter {
 
     static final String[] NAMES = {"", "Beyaz", "Sarı", "Turuncu", "Somon (açık kırmızı)", "Koyu kırmızı",
             "Pembe", "Mor", "Mavi", "Açık mavi", "Koyu yeşil", "Yeşil", "Açık yeşil (lime)",
-            "Turkuaz", "Fuşya (magenta)"};
-    static final String[] LETTERS = {"", "B", "S", "T", "O", "K", "P", "M", "V", "A", "D", "Y", "L", "Z", "F"};
+            "Turkuaz", "Fuşya (magenta)", "Kahverengi"};
+    static final String[] LETTERS = {"", "B", "S", "T", "O", "K", "P", "M", "V", "A", "D", "Y", "L", "Z", "F", "N"};
     static final String[] SHAPE_NAMES = {"", "halka", "yıldız", "baklava", "kalp", "çarpı", "aşağı üçgen",
             "artı", "dolu kare", "boş kare", "dolu daire", "yukarı üçgen", "iki çizgi",
-            "altıgen", "hedef"};
+            "altıgen", "hedef", "sağ üçgen"};
 
     private static final int FILL = 0xFFE6E6E6;
     private static final int EDGE = 0xFF000000;
@@ -121,6 +121,13 @@ final class SymbolPainter {
                 stroke(c, r * 0.26f, h, p);
                 PATH.reset();
                 PATH.addCircle(cx, cy, r * 0.3f, Path.Direction.CW);
+                fill(c, h, p);
+                break;
+            case 15:
+                PATH.moveTo(cx - r * 0.7f, cy - r * 0.85f);
+                PATH.lineTo(cx + r * 0.9f, cy);
+                PATH.lineTo(cx - r * 0.7f, cy + r * 0.85f);
+                PATH.close();
                 fill(c, h, p);
                 break;
             default:

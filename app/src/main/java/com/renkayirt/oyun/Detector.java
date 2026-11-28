@@ -14,9 +14,9 @@ public final class Detector {
 
     public static final int WHITE = 1, YELLOW = 2, ORANGE = 3, SALMON = 4, DKRED = 5, PINK = 6,
             PURPLE = 7, BLUE = 8, CYAN = 9, DKGREEN = 10, GREEN = 11, LIME = 12,
-            TEAL = 13, MAGENTA = 14;
-    public static final int NCLS = 14;
-    private static final int AZURE_PART = 15; // sadece ic etiket, disariya CYAN olarak cikar
+            TEAL = 13, MAGENTA = 14, BROWN = 15;
+    public static final int NCLS = 15;
+    private static final int AZURE_PART = 16; // sadece ic etiket, disariya CYAN olarak cikar
 
     public static final class Item {
         public final float x, y, w, h;
@@ -33,6 +33,7 @@ public final class Detector {
     private final int w, h;
     private final byte[] cls;
     private final byte[] safe;
+    private final byte[] alt;
     private final int[] parent;
     private final int[] minX, maxX, minY, maxY, area;
     private final int[] roots;
@@ -54,12 +55,17 @@ public final class Detector {
     public Detector(int w, int h) {
         this.w = w; this.h = h;
         int n = w * h;
-        cls = new byte[n]; safe = new byte[n]; parent = new int[n];
+        cls = new byte[n]; safe = new byte[n]; alt = new byte[n]; parent = new int[n];
         minX = new int[n]; maxX = new int[n]; minY = new int[n]; maxY = new int[n]; area = new int[n];
         roots = new int[n];
     }
 
     static byte classify(float hue, float s, float v, float luma) {
+        if (v >= 0.33f && hue >= 6 && hue <= 27 && s >= 0.45f && s <= 0.8f) return BROWN; // kahverengi: turuncudan ayri renk
+        return classifyBase(hue, s, v, luma);
+    }
+
+    static byte classifyBase(float hue, float s, float v, float luma) {
         if (v < 0.33f) return 0;
         if ((s < 0.12f && v >= 0.93f) || (s < 0.25f && v >= 0.95f && hue >= 170 && hue <= 215)) return WHITE;
         if (s >= 0.12f && s < 0.45f && hue >= 280 && hue <= 315 && v >= 0.90f) return PINK;
@@ -169,16 +175,38 @@ public final class Detector {
                 }
                 total++;
                 float luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
-                cls[i] = classify(hue, s, v, luma);
+                byte cc = classify(hue, s, v, luma);
+                cls[i] = cc;
+                if (cc == BROWN) alt[i] = classifyBase(hue, s, v, luma);
                 if (hue >= 190 && hue <= 215 && s >= 0.12f && s <= 0.32f && v >= 0.85f) { safe[i] = 1; safeN++; }
             }
         }
         if (total == 0) return out;
 
+        // Kahverengi sadece genis dolu alanlarda kalsin. Top ve blok kenarindeki ince koyu cizgiler
+        // (turuncu/kirmizi nesnelerin kenar golgesi) eski sinifina donsun.
+        for (int y = y0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                if (cls[i] != BROWN) continue;
+                int cnt = 0;
+                for (int yy = Math.max(y0, y - 2); yy <= Math.min(h - 1, y + 2); yy++)
+                    for (int xx = Math.max(0, x - 2); xx <= Math.min(w - 1, x + 2); xx++)
+                        if (cls[yy * w + xx] == BROWN) cnt++;
+                if (cnt < 13) alt[i] |= 0x40;
+            }
+        }
+        for (int y = y0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                if (cls[i] == BROWN && (alt[i] & 0x40) != 0) cls[i] = (byte) (alt[i] & 0x3F);
+            }
+        }
+
         // Kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
         for (int di = 0; di < nDisc; di++) {
             float cx = discs[di * 3], cy = discs[di * 3 + 1], dr = discs[di * 3 + 2];
-            int[] cnt = new int[16];
+            int[] cnt = new int[17];
             int inb = 0;
             for (int a = 0; a < 16; a++) {
                 double ang = a * Math.PI / 8.0;
@@ -189,7 +217,7 @@ public final class Detector {
                 cnt[cls[sy * w + sx]]++;
             }
             int best = 0, bc = 0;
-            for (int k = 1; k <= 15; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
+            for (int k = 1; k <= 16; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
             byte fillCls = (inb > 0 && bc * 2 >= inb) ? (byte) best : 0;
             float mr = dr * 1.3f;
             int x0 = Math.max(0, (int) (cx - mr) - 1), x1 = Math.min(w - 1, (int) (cx + mr) + 1);
