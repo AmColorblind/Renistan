@@ -3,21 +3,31 @@ package com.renkayirt.oyun;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 
 /** Renk siniflari icin sekil, harf veya sayi cizer. Hem yuzey hem liste ekrani kullanir. */
 final class SymbolPainter {
 
     static final String[] NAMES = {"", "Beyaz", "Sarı", "Turuncu", "Somon (açık kırmızı)", "Koyu kırmızı",
             "Pembe", "Mor", "Mavi", "Açık mavi", "Koyu yeşil", "Yeşil", "Açık yeşil (lime)",
-            "Turkuaz", "Fuşya (magenta)", "Kahverengi"};
-    static final String[] LETTERS = {"", "B", "S", "T", "O", "K", "P", "M", "V", "A", "D", "Y", "L", "Z", "F", "N"};
+            "Turkuaz", "Fuşya (magenta)", "Kahverengi",
+            "Lacivert", "Lavanta (açık mor)", "Soluk mavi-mor", "Nane yeşili", "Krem", "Şeftali",
+            "Gül (soluk kırmızı)", "Eflatun (soluk mor-pembe)", "Zeytin (koyu sarı-yeşil)", "Koyu mor",
+            "Koyu turkuaz", "Koyu fuşya (erik)", "Bej"};
+    static final String[] LETTERS = {"", "B", "S", "T", "O", "K", "P", "M", "V", "A", "D", "Y", "L", "Z", "F", "N",
+            "C", "H", "R", "\u03A0", "J", "\u0398", "W", "X", "\u03A9", "\u03A3", "\u0394", "\u03A6", "\u03A8"};
     static final String[] SHAPE_NAMES = {"", "halka", "yıldız", "baklava", "kalp", "çarpı", "aşağı üçgen",
             "artı", "dolu kare", "boş kare", "dolu daire", "yukarı üçgen", "iki çizgi",
-            "altıgen", "hedef", "sağ üçgen"};
+            "altıgen", "hedef", "sağ üçgen",
+            "beşgen", "yarım daire", "boş üçgen", "boş baklava", "yukarı ok", "hilal", "üç nokta",
+            "L harfi şekli", "T harfi şekli", "dört köşeli yıldız", "zikzak", "kare ve nokta", "üç dikey çizgi"};
 
     private static final int FILL = 0xFFE6E6E6;
     private static final int EDGE = 0xFF000000;
     private static final Path PATH = new Path();
+    private static final Path PATH_A = new Path();
+    private static final Path PATH_B = new Path();
+    private static final RectF OVAL = new RectF();
 
     private SymbolPainter() { }
 
@@ -129,6 +139,119 @@ final class SymbolPainter {
                 PATH.lineTo(cx - r * 0.7f, cy + r * 0.85f);
                 PATH.close();
                 fill(c, h, p);
+                break;
+            case 16:
+                for (int i = 0; i < 5; i++) {
+                    double a = -Math.PI / 2 + i * 2 * Math.PI / 5;
+                    float x = cx + (float) Math.cos(a) * r * 0.95f;
+                    float y = cy + (float) Math.sin(a) * r * 0.95f;
+                    if (i == 0) PATH.moveTo(x, y); else PATH.lineTo(x, y);
+                }
+                PATH.close();
+                fill(c, h, p);
+                break;
+            case 17:
+                OVAL.set(cx - r * 0.9f, cy + r * 0.45f - r * 0.9f, cx + r * 0.9f, cy + r * 0.45f + r * 0.9f);
+                PATH.moveTo(cx - r * 0.9f, cy + r * 0.45f);
+                PATH.arcTo(OVAL, 180f, 180f);
+                PATH.close();
+                fill(c, h, p);
+                break;
+            case 18:
+                PATH.moveTo(cx, cy - r * 0.8f);
+                PATH.lineTo(cx + r * 0.8f, cy + r * 0.65f);
+                PATH.lineTo(cx - r * 0.8f, cy + r * 0.65f);
+                PATH.close();
+                stroke(c, r * 0.3f, h, p);
+                break;
+            case 19:
+                PATH.moveTo(cx, cy - r * 0.85f);
+                PATH.lineTo(cx + r * 0.7f, cy);
+                PATH.lineTo(cx, cy + r * 0.85f);
+                PATH.lineTo(cx - r * 0.7f, cy);
+                PATH.close();
+                stroke(c, r * 0.3f, h, p);
+                break;
+            case 20:
+                PATH.moveTo(cx, cy - r * 0.95f);
+                PATH.lineTo(cx + r * 0.85f, cy);
+                PATH.lineTo(cx + r * 0.32f, cy);
+                PATH.lineTo(cx + r * 0.32f, cy + r * 0.9f);
+                PATH.lineTo(cx - r * 0.32f, cy + r * 0.9f);
+                PATH.lineTo(cx - r * 0.32f, cy);
+                PATH.lineTo(cx - r * 0.85f, cy);
+                PATH.close();
+                fill(c, h, p);
+                break;
+            case 21:
+                PATH_A.reset();
+                PATH_A.addCircle(cx, cy, r * 0.88f, Path.Direction.CW);
+                PATH_B.reset();
+                PATH_B.addCircle(cx + r * 0.5f, cy - r * 0.12f, r * 0.72f, Path.Direction.CW);
+                PATH.op(PATH_A, PATH_B, Path.Op.DIFFERENCE);
+                fill(c, h, p);
+                break;
+            case 22:
+                PATH.addCircle(cx - r * 0.66f, cy, r * 0.27f, Path.Direction.CW);
+                PATH.addCircle(cx, cy, r * 0.27f, Path.Direction.CW);
+                PATH.addCircle(cx + r * 0.66f, cy, r * 0.27f, Path.Direction.CW);
+                fill(c, h, p);
+                break;
+            case 23:
+                PATH.moveTo(cx - r * 0.7f, cy - r * 0.85f);
+                PATH.lineTo(cx - r * 0.12f, cy - r * 0.85f);
+                PATH.lineTo(cx - r * 0.12f, cy + r * 0.28f);
+                PATH.lineTo(cx + r * 0.85f, cy + r * 0.28f);
+                PATH.lineTo(cx + r * 0.85f, cy + r * 0.85f);
+                PATH.lineTo(cx - r * 0.7f, cy + r * 0.85f);
+                PATH.close();
+                fill(c, h, p);
+                break;
+            case 24:
+                PATH.moveTo(cx - r * 0.85f, cy - r * 0.8f);
+                PATH.lineTo(cx + r * 0.85f, cy - r * 0.8f);
+                PATH.lineTo(cx + r * 0.85f, cy - r * 0.22f);
+                PATH.lineTo(cx + r * 0.28f, cy - r * 0.22f);
+                PATH.lineTo(cx + r * 0.28f, cy + r * 0.85f);
+                PATH.lineTo(cx - r * 0.28f, cy + r * 0.85f);
+                PATH.lineTo(cx - r * 0.28f, cy - r * 0.22f);
+                PATH.lineTo(cx - r * 0.85f, cy - r * 0.22f);
+                PATH.close();
+                fill(c, h, p);
+                break;
+            case 25:
+                for (int i = 0; i < 8; i++) {
+                    double a = -Math.PI / 2 + i * Math.PI / 4;
+                    float rad = (i % 2 == 0) ? r : r * 0.3f;
+                    float x = cx + (float) Math.cos(a) * rad;
+                    float y = cy + (float) Math.sin(a) * rad;
+                    if (i == 0) PATH.moveTo(x, y); else PATH.lineTo(x, y);
+                }
+                PATH.close();
+                fill(c, h, p);
+                break;
+            case 26:
+                PATH.moveTo(cx - r * 0.85f, cy + r * 0.5f);
+                PATH.lineTo(cx - r * 0.28f, cy - r * 0.5f);
+                PATH.lineTo(cx + r * 0.28f, cy + r * 0.5f);
+                PATH.lineTo(cx + r * 0.85f, cy - r * 0.5f);
+                stroke(c, r * 0.3f, h, p);
+                break;
+            case 27:
+                PATH.addRect(cx - r * 0.7f, cy - r * 0.7f, cx + r * 0.7f, cy + r * 0.7f, Path.Direction.CW);
+                stroke(c, r * 0.26f, h, p);
+                PATH.reset();
+                PATH.addCircle(cx, cy, r * 0.22f, Path.Direction.CW);
+                fill(c, h, p);
+                break;
+            case 28:
+                PATH.moveTo(cx - r * 0.58f, cy - r * 0.78f);
+                PATH.lineTo(cx - r * 0.58f, cy + r * 0.78f);
+                PATH.moveTo(cx, cy - r * 0.78f);
+                PATH.lineTo(cx, cy + r * 0.78f);
+                PATH.moveTo(cx + r * 0.58f, cy - r * 0.78f);
+                PATH.lineTo(cx + r * 0.58f, cy + r * 0.78f);
+                stroke(c, r * 0.28f, h, p);
                 break;
             default:
                 text(c, String.valueOf(cls), cx, cy, r, h, p);

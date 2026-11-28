@@ -14,9 +14,11 @@ public final class Detector {
 
     public static final int WHITE = 1, YELLOW = 2, ORANGE = 3, SALMON = 4, DKRED = 5, PINK = 6,
             PURPLE = 7, BLUE = 8, CYAN = 9, DKGREEN = 10, GREEN = 11, LIME = 12,
-            TEAL = 13, MAGENTA = 14, BROWN = 15;
-    public static final int NCLS = 15;
-    private static final int AZURE_PART = 16; // sadece ic etiket, disariya CYAN olarak cikar
+            TEAL = 13, MAGENTA = 14, BROWN = 15,
+            NAVY = 16, LAVENDER = 17, PERI = 18, MINT = 19, CREAM = 20, PEACH = 21, ROSE = 22,
+            MAUVE = 23, OLIVE = 24, DKPURPLE = 25, DKTEAL = 26, DKMAGENTA = 27, BEIGE = 28;
+    public static final int NCLS = 28;
+    private static final int AZURE_PART = 60; // sadece ic etiket, disariya CYAN olarak cikar
 
     public static final class Item {
         public final float x, y, w, h;
@@ -63,9 +65,33 @@ public final class Detector {
         roots = new int[n];
     }
 
-    static byte classify(float hue, float s, float v, float luma) {
-        if (v >= 0.33f && hue >= 6 && hue <= 27 && s >= 0.45f && s <= 0.8f) return BROWN; // kahverengi: turuncudan ayri renk
-        return classifyBase(hue, s, v, luma);
+    /**
+     * Ince renk ayrimi: eski (kaba) sinifi daha ayrintili siniflara boler.
+     * Kaba sinif 0 ise soluk/koyu/ozel tonlari arar. Sonuc kaba sinifla ayni olabilir.
+     */
+    static byte refine(byte base, float hue, float s, float v) {
+        if (v >= 0.33f && hue >= 6 && hue <= 27 && s >= 0.45f && s <= 0.8f) return BROWN; // turuncudan ayri
+        switch (base) {
+            case BLUE: return (byte) (v < 0.6f ? NAVY : BLUE);
+            case PURPLE: return (byte) (v < 0.6f ? DKPURPLE : PURPLE);
+            case MAGENTA: return (byte) (v < 0.6f ? DKMAGENTA : MAGENTA);
+            case TEAL: return (byte) (v < 0.62f ? DKTEAL : TEAL);
+            case YELLOW: return (byte) (v < 0.6f ? OLIVE : YELLOW);
+            case LIME: return (byte) (v < 0.6f ? OLIVE : LIME);
+            case 0: break;
+            default: return base;
+        }
+        if (v < 0.33f) return 0;
+        if (hue >= 151 && hue <= 200 && s >= 0.45f && v < 0.62f) return DKTEAL;
+        if (s >= 0.32f && (hue >= 335 || hue <= 12) && v >= 0.8f) return ROSE;
+        if (hue >= 13 && hue <= 60 && s >= 0.18f && s <= 0.5f && v >= 0.55f && v < 0.92f) return BEIGE;
+        if (hue >= 13 && hue <= 43 && s >= 0.32f && s <= 0.6f && v >= 0.92f) return PEACH;
+        if (hue >= 44 && hue <= 100 && s >= 0.32f && s <= 0.5f && v >= 0.92f) return CREAM;
+        if (hue >= 101 && hue <= 150 && s >= 0.32f && s < 0.45f && v >= 0.8f) return MINT;
+        if (hue >= 222 && hue <= 249 && s >= 0.32f && s < 0.65f && v >= 0.85f) return PERI;
+        if (hue >= 250 && hue <= 282 && s >= 0.32f && s < 0.5f && v >= 0.8f) return LAVENDER;
+        if (hue >= 283 && hue <= 334 && s >= 0.28f && s < 0.5f && v >= 0.55f) return MAUVE;
+        return 0;
     }
 
     static byte classifyBase(float hue, float s, float v, float luma) {
@@ -180,38 +206,40 @@ public final class Detector {
                 }
                 total++;
                 float luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
-                byte cc = classify(hue, s, v, luma);
+                byte base = classifyBase(hue, s, v, luma);
+                byte cc = refine(base, hue, s, v);
                 cls[i] = cc;
-                if (cc == BROWN) alt[i] = classifyBase(hue, s, v, luma);
+                alt[i] = cc != base ? (byte) (base | 0x80) : 0;
                 if (hue >= 190 && hue <= 215 && s >= 0.12f && s <= 0.32f && v >= 0.85f) { safe[i] = 1; safeN++; }
             }
         }
         if (total == 0) return out;
 
-        // Kahverengi sadece genis dolu alanlarda kalsin. Top ve blok kenarindeki ince koyu cizgiler
-        // (turuncu/kirmizi nesnelerin kenar golgesi) eski sinifina donsun.
+        // Ince ayrilan renkler (kahverengi, soluk ve koyu tonlar) sadece genis dolu alanlarda kalsin.
+        // Kenar golgesi, parilti gibi ince cizgiler eski (kaba) sinifina donsun.
         for (int y = y0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int i = y * w + x;
-                if (cls[i] != BROWN) continue;
+                if ((alt[i] & 0x80) == 0) continue;
+                byte me = cls[i];
                 int cnt = 0;
                 for (int yy = Math.max(y0, y - 2); yy <= Math.min(h - 1, y + 2); yy++)
                     for (int xx = Math.max(0, x - 2); xx <= Math.min(w - 1, x + 2); xx++)
-                        if (cls[yy * w + xx] == BROWN) cnt++;
+                        if (cls[yy * w + xx] == me) cnt++;
                 if (cnt < 13) alt[i] |= 0x40;
             }
         }
         for (int y = y0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int i = y * w + x;
-                if (cls[i] == BROWN && (alt[i] & 0x40) != 0) cls[i] = (byte) (alt[i] & 0x3F);
+                if ((alt[i] & 0xC0) == 0xC0) cls[i] = (byte) (alt[i] & 0x3F);
             }
         }
 
         // Kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
         for (int di = 0; di < nDisc; di++) {
             float cx = discs[di * 3], cy = discs[di * 3 + 1], dr = discs[di * 3 + 2];
-            int[] cnt = new int[17];
+            int[] cnt = new int[64];
             int inb = 0;
             for (int a = 0; a < 16; a++) {
                 double ang = a * Math.PI / 8.0;
@@ -222,7 +250,7 @@ public final class Detector {
                 cnt[cls[sy * w + sx]]++;
             }
             int best = 0, bc = 0;
-            for (int k = 1; k <= 16; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
+            for (int k = 1; k < 64; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
             byte fillCls = (inb > 0 && bc * 2 >= inb) ? (byte) best : 0;
             float mr = dr * 1.3f;
             int x0 = Math.max(0, (int) (cx - mr) - 1), x1 = Math.min(w - 1, (int) (cx + mr) + 1);

@@ -244,9 +244,13 @@ public class MainActivity extends Activity {
                 float cx = rowH * 0.6f;
                 c.drawCircle(cx, cy, rowH * 0.44f, bgPaint);
                 SymbolPainter.draw(c, k, st, cx, cy, rowH * 0.3f, shapePaint);
-                String line = SymbolPainter.NAMES[k] + "  (" + SymbolPainter.SHAPE_NAMES[k] + ", "
-                        + SymbolPainter.LETTERS[k] + ", " + k + ")";
-                c.drawText(line, rowH * 1.3f, cy - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint);
+                String detail = SymbolPainter.SHAPE_NAMES[k] + ", " + SymbolPainter.LETTERS[k] + ", " + k;
+                textPaint.setTextSize(rowH * 0.3f);
+                textPaint.setColor(0xFFFFFFFF);
+                c.drawText(SymbolPainter.NAMES[k], rowH * 1.3f, cy - rowH * 0.04f, textPaint);
+                textPaint.setTextSize(rowH * 0.24f);
+                textPaint.setColor(0xFFB0B0B0);
+                c.drawText(detail, rowH * 1.3f, cy + rowH * 0.28f, textPaint);
             }
         }
     }
