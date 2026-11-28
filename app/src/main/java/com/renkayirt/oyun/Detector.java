@@ -46,7 +46,7 @@ public final class Detector {
     private float[] discs = new float[0];
     private int nDisc = 0;
 
-    /** Ekranda cizili sembol dairelerini (x, y, yaricap; kucuk olcekte) bildirir. */
+    /** Ekranda cizili sembol dairelerini (x, y, sembol yaricapi, doldurma yaricapi; kucuk olcekte) bildirir. */
     public void setSymbolDiscs(float[] d, int n) { discs = d; nDisc = n; }
 
     /** Taranan ilk satir. Bunun ustundeki pikseller okunmaz. */
@@ -55,6 +55,12 @@ public final class Detector {
     /** Bir ogenin ustune cizilecek sembolun yaricapi (kucuk olcekte). */
     public static float symbolRadius(Item it, float sizeFactor) {
         return Math.min(it.w, it.h) * 0.5f * 0.55f * sizeFactor;
+    }
+
+    /** Kendi cizdigimiz sembolun altini doldururken kullanilacak yaricap. Toplarda topun tamamini kapsar. */
+    public static float fillRadius(Item it, float sizeFactor) {
+        float dr = symbolRadius(it, sizeFactor);
+        return it.ball ? Math.max(dr * 1.3f, it.w * 0.5f * 0.95f) : dr * 1.3f;
     }
 
     public Detector(int w, int h) {
@@ -238,7 +244,7 @@ public final class Detector {
 
         // Kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
         for (int di = 0; di < nDisc; di++) {
-            float cx = discs[di * 3], cy = discs[di * 3 + 1], dr = discs[di * 3 + 2];
+            float cx = discs[di * 4], cy = discs[di * 4 + 1], dr = discs[di * 4 + 2];
             int[] cnt = new int[64];
             int inb = 0;
             for (int a = 0; a < 16; a++) {
@@ -252,7 +258,7 @@ public final class Detector {
             int best = 0, bc = 0;
             for (int k = 1; k < 64; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
             byte fillCls = (inb > 0 && bc * 2 >= inb) ? (byte) best : 0;
-            float mr = dr * 1.3f;
+            float mr = Math.max(dr * 1.3f, discs[di * 4 + 3]);
             int x0 = Math.max(0, (int) (cx - mr) - 1), x1 = Math.min(w - 1, (int) (cx + mr) + 1);
             int yy0 = Math.max(y0, (int) (cy - mr) - 1), yy1 = Math.min(h - 1, (int) (cy + mr) + 1);
             for (int yy = yy0; yy <= yy1; yy++)

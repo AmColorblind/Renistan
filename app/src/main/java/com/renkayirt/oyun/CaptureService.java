@@ -81,6 +81,8 @@ public class CaptureService extends Service {
     private volatile boolean symbolsOn = true;
     private volatile float[] discsA = new float[0];
     private volatile float[] discsB = new float[0];
+    private final Stabilizer stabilizer = new Stabilizer();
+    private volatile boolean resetStab;
 
     // Deneysel guc tasarrufu: kareler arasinda ekran yakalamayi durdurur (hepsi bg thread'inde)
     private static final long WATCHDOG_MS = 1500;
@@ -246,6 +248,7 @@ public class CaptureService extends Service {
         if (!symbolsOn) {
             discsA = new float[0];
             discsB = new float[0];
+            resetStab = true;
             overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
         } else if (bg != null) {
             bg.post(resumeRun); // tasarruf modunda durmus olabilir, hemen uyandir
@@ -440,23 +443,29 @@ public class CaptureService extends Service {
             float[] all = new float[a.length + b.length];
             System.arraycopy(a, 0, all, 0, a.length);
             System.arraycopy(b, 0, all, a.length, b.length);
-            detector.setSymbolDiscs(all, all.length / 3);
+            if (resetStab) {
+                resetStab = false;
+                stabilizer.reset();
+            }
+            detector.setSymbolDiscs(all, all.length / 4);
 
-            List<Detector.Item> items = detector.detect(pixels);
-            if (items.isEmpty()) emptyStreak++; else emptyStreak = 0;
-            if (saveMode && items.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
+            List<Detector.Item> raw = detector.detect(pixels);
+            if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;
+            List<Detector.Item> items = stabilizer.update(raw); // taramadan taramaya titremeyi yumusat
+            if (saveMode && raw.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
                 // tasarruf modunda tek bos kare (yeniden baglanma sonrasi) simgeleri silmesin
                 lastCostMs = SystemClock.uptimeMillis() - t0;
                 return true;
             }
             int style = prefs.getInt("stil", 0);
             float sf = prefs.getInt("boyut", 100) / 100f;
-            float[] nd = new float[items.size() * 3];
+            float[] nd = new float[items.size() * 4];
             for (int i = 0; i < items.size(); i++) {
                 Detector.Item it = items.get(i);
-                nd[i * 3] = it.x;
-                nd[i * 3 + 1] = it.y;
-                nd[i * 3 + 2] = Detector.symbolRadius(it, sf);
+                nd[i * 4] = it.x;
+                nd[i * 4 + 1] = it.y;
+                nd[i * 4 + 2] = Detector.symbolRadius(it, sf);
+                nd[i * 4 + 3] = Detector.fillRadius(it, sf);
             }
             discsB = discsA;
             discsA = nd;

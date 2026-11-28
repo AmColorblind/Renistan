@@ -1,0 +1,147 @@
+package com.renkayirt.oyun;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Taramadan taramaya titreyen simgeleri yumusatir. Android'e bagimli degildir.
+ * - Yeni ogeyi ancak ust uste 2 taramada gorulurse gosterir.
+ * - Kaybolan ogeyi birkac tarama daha tutar (toplar icin daha az).
+ * - Ayni yerde sinif degisirse ancak 2 taramada ust uste degisirse simgeyi degistirir.
+ * - Boyut ve konum kucuk oynamalari yumusatilir.
+ */
+final class Stabilizer {
+
+    private static final int CONFIRM = 2;
+    private static final int MISS_MAX = 3;
+    private static final int MISS_MAX_BALL = 2;
+
+    private static final class Track {
+        float x, y, w, h;
+        float px = Float.NaN, py = Float.NaN; // son konum degisiminden onceki konum (geri sekme tespiti)
+        int cls;
+        boolean ball;
+        int hits;
+        int miss;
+        int pendCls;
+        int pendN;
+        boolean dead;
+    }
+
+    private final ArrayList<Track> tracks = new ArrayList<Track>();
+
+    void reset() {
+        tracks.clear();
+    }
+
+    private static float matchRadius(Track t, Detector.Item it) {
+        if (t.ball) return Math.max(9f, 1.0f * (t.w + it.w));
+        return Math.max(4f, 0.35f * Math.min(t.w, t.h));
+    }
+
+    private static void apply(Track t, Detector.Item it) {
+        if (t.ball) {
+            float d = (float) Math.hypot(it.x - t.x, it.y - t.y);
+            boolean bounce = d > 2.5f && !Float.isNaN(t.px) && Math.hypot(it.x - t.px, it.y - t.py) <= 0.35f * t.w;
+            if (!bounce) {
+                if (d > 2.5f) { t.px = t.x; t.py = t.y; }
+                t.x = it.x; t.y = it.y;
+            }
+            t.w = 0.5f * t.w + 0.5f * it.w;
+            t.h = 0.5f * t.h + 0.5f * it.h;
+        } else {
+            float dx = it.x - t.x, dy = it.y - t.y;
+            if (Math.abs(dx) <= 3f && Math.abs(dy) <= 3f) { t.x += 0.5f * dx; t.y += 0.5f * dy; }
+            else { t.x = it.x; t.y = it.y; }
+            t.w = 0.5f * t.w + 0.5f * it.w;
+            t.h = 0.5f * t.h + 0.5f * it.h;
+        }
+        t.hits++;
+        t.miss = 0;
+    }
+
+    List<Detector.Item> update(List<Detector.Item> items) {
+        int nt = tracks.size();
+        int ni = items.size();
+        boolean[] used = new boolean[nt];
+        boolean[] done = new boolean[ni];
+
+        // 1) ayni sinif, yakin konum
+        for (int i = 0; i < ni; i++) {
+            Detector.Item it = items.get(i);
+            int best = -1;
+            float bd = Float.MAX_VALUE;
+            for (int k = 0; k < nt; k++) {
+                if (used[k]) continue;
+                Track t = tracks.get(k);
+                if (t.cls != it.cls || t.ball != it.ball) continue;
+                float d = (float) Math.hypot(it.x - t.x, it.y - t.y);
+                if (d <= matchRadius(t, it) && d < bd) { bd = d; best = k; }
+            }
+            if (best >= 0) {
+                used[best] = true;
+                done[i] = true;
+                Track t = tracks.get(best);
+                t.pendN = 0;
+                apply(t, it);
+            }
+        }
+
+        // 2) ayni yerde baska sinif: ancak ust uste 2 taramada gorulurse degistir
+        for (int i = 0; i < ni; i++) {
+            if (done[i]) continue;
+            Detector.Item it = items.get(i);
+            for (int k = 0; k < nt; k++) {
+                if (used[k]) continue;
+                Track t = tracks.get(k);
+                if (t.ball != it.ball) continue;
+                float lim = t.ball ? 0.6f * t.w : 0.5f * Math.min(t.w, t.h);
+                if (Math.hypot(it.x - t.x, it.y - t.y) > lim) continue;
+                used[k] = true;
+                done[i] = true;
+                if (t.pendCls == it.cls) t.pendN++; else { t.pendCls = it.cls; t.pendN = 1; }
+                if (t.pendN >= 2) {
+                    t.cls = it.cls;
+                    t.pendN = 0;
+                    t.pendCls = 0;
+                    apply(t, it);
+                } else {
+                    t.miss = 0; // eski sinif gorunmeye devam eder
+                }
+                break;
+            }
+        }
+
+        // 3) yeni izler
+        for (int i = 0; i < ni; i++) {
+            if (done[i]) continue;
+            Detector.Item it = items.get(i);
+            Track t = new Track();
+            t.x = it.x; t.y = it.y; t.w = it.w; t.h = it.h; t.cls = it.cls; t.ball = it.ball;
+            t.hits = 1;
+            tracks.add(t);
+        }
+
+        // 4) eslesmeyen eski izler: kayip say, yerine baska oge geldiyse hemen sil
+        for (int k = 0; k < nt; k++) {
+            if (used[k]) continue;
+            Track t = tracks.get(k);
+            t.miss++;
+            float lim = 0.6f * Math.min(t.w, t.h);
+            for (int i = 0; i < ni; i++) {
+                Detector.Item it = items.get(i);
+                if (Math.hypot(it.x - t.x, it.y - t.y) < lim) { t.dead = true; break; }
+            }
+        }
+        for (int k = tracks.size() - 1; k >= 0; k--) {
+            Track t = tracks.get(k);
+            if (t.dead || t.miss > (t.ball ? MISS_MAX_BALL : MISS_MAX)) tracks.remove(k);
+        }
+
+        List<Detector.Item> out = new ArrayList<Detector.Item>();
+        for (Track t : tracks) {
+            if (t.hits >= CONFIRM) out.add(new Detector.Item(t.x, t.y, t.w, t.h, t.cls, t.ball));
+        }
+        return out;
+    }
+}
