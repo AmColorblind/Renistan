@@ -11,7 +11,9 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
 
 - **Basit**: oyun, düğme ve sade ekranlar için. Sık tarar.
 - **Fotoğraf / karmaşık ekran**: fotoğraf, video, galeri için. Büyük renk alanlarının ortasına simge koyar,
-  3 kat seyrek tarar. Beyaz, gri ve siyah da adlandırılır (BEY, GRİ, SYH); siyah bir yerde SYH görmek uygulamanın çalıştığını gösterir.
+  3 kat seyrek tarar. Beyaz, gri ve siyah da adlandırılır (BEY, GRİ, SYH); büyük siyah bir alanda SYH görmek uygulamanın çalıştığını gösterir.
+  Bu üç renk sadece geniş alanlara yazılır (küçük lekelere yazılmaz); siyah ve gri için ekranda en fazla ikişer etiket olur (ekran kalabalıklaşmasın).
+  Etiket yerinde kalır: önceki taramadaki yer aynı alanın hâlâ derinindeyse simge oradan oynamaz; top geçince ya da alan değişince yeni yere taşınır.
   Gölgeli koyu bölgeler (kahverengi, zeytin, koyu yeşil/turkuaz/mor/fuşya, lacivert) yumuşak geçişle bağlı oldukları
   daha açık komşuya katılır: kırmızı topun koyu kenarı da Kırmızı olur. Keskin kenarla ayrılan ya da tek duran koyu renkler adını korur.
   Ekranın 2/3'ünden fazlasını tek renk kaplarsa o renk sağ üst köşedeki kutuda gösterilir.

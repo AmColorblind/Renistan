@@ -26,6 +26,11 @@ final class PhotoDetector {
     private static final float MIN_INSCRIBED = 5f;          // simge konacak alanin en az ic yaricapi (piksel)
     private static final float SYM_MIN = 7f, SYM_MAX = 15f; // simge yaricapi siniri (piksel)
     private static final int MAX_FEW = 12, MAX_MID = 40, MAX_ALL = 120; // ekranda en fazla kac simge
+    // siyah / gri / beyaz yalnizca genis alanlara yazilir; siyah ve gri icin en fazla ikiser etiket (ekran kalabaligi azalir)
+    private static final float NEUTRAL_MIN_INSCRIBED = 9f;  // bu renkler icin en az ic yaricap (piksel)
+    private static final int MAX_NEUTRAL = 2;               // siyah ve gri icin en fazla kac etiket
+    // yapisik yer: simge, onceki taramadaki yeri hala ayni alanin derininde ise yerinden oynamaz
+    private static final float STICKY_FRAC = 0.75f;         // eski yer, alanin en derin noktasinin en az bu kadari derinlikte olmali
     // her karenin icinde bakilan 4 nokta (dagilik)
     private static final int[] SX = {0, 3, 1, 2};
     private static final int[] SY = {1, 0, 3, 2};
@@ -68,6 +73,7 @@ final class PhotoDetector {
     private int nDisc = 0;
     private int badge = 0;
     private int voteRgb = 0;
+    private float[][] prevPos = new float[0][];             // onceki taramanin simgeleri {x, y, sinif}
 
     PhotoDetector(int w, int h) {
         this.w = w;
@@ -120,6 +126,9 @@ final class PhotoDetector {
 
     /** Son taramada ekranin 2/3'unden fazlasini kaplayan renk (0 = yok). */
     int badge() { return badge; }
+
+    /** Onceki taramanin simge yerlerini unutur (mod degisti, ekran kesildi). */
+    void reset() { prevPos = new float[0][]; }
 
     /** Kose rozetinin yeri (kucuk olcekte): sag ust, durum cubugunun hemen alti. out = {sol, ust, sag, alt}. */
     static void badgeRect(int w, int h, float[] out) {
@@ -348,6 +357,8 @@ final class PhotoDetector {
         List<Detector.Item> out = new ArrayList<Detector.Item>();
         final int prevBadge = badge;
         badge = 0;
+        final float[][] prev = prevPos;                      // erken donuslerde bos kalir
+        prevPos = new float[0][];
         badgeRect(w, h, rect);
         final int total = gw * gh;
 
@@ -526,12 +537,14 @@ final class PhotoDetector {
             if (d2 < bestD2[r]) { bestD2[r] = d2; rBest[r] = k; }
         }
 
-        // 7) aday alanlar: yeterince genis olanlar, buyukten kucuge
+        // 7) aday alanlar: yeterince genis olanlar, buyukten kucuge (siyah/gri/beyaz icin daha genis)
         List<Integer> cand = new ArrayList<Integer>();
         for (int r = 0; r < nr; r++) {
             if (rCls[r] == badge) continue;
             float ins = (rBestDt[r] / 3f - 0.5f) * CELL;
-            if (ins >= MIN_INSCRIBED) cand.add(r);
+            boolean neutral = rCls[r] == Detector.BLACK || rCls[r] == Detector.GRAY || rCls[r] == Detector.WHITE;
+            float need = neutral ? Math.max(MIN_INSCRIBED, NEUTRAL_MIN_INSCRIBED) : MIN_INSCRIBED;
+            if (ins >= need) cand.add(r);
         }
         Collections.sort(cand, new Comparator<Integer>() {
             public int compare(Integer a, Integer b) {
@@ -547,7 +560,20 @@ final class PhotoDetector {
             float ins = (rBestDt[r] / 3f - 0.5f) * CELL;
             float rs = Math.max(SYM_MIN, Math.min(SYM_MAX, 0.62f * ins));
             float x = (k % gw + 0.5f) * CELL, y = y0 + (k / gw + 0.5f) * CELL;
+            // yapisik yer: onceki simgenin yeri hala ayni alanin (ayni sinif) derinindeyse orada kal
+            for (float[] pp : prev) {
+                if ((int) pp[2] != rCls[r]) continue;
+                int pcx = (int) (pp[0] / CELL), pcy = (int) ((pp[1] - y0) / CELL);
+                if (pcx < 0 || pcy < 0 || pcx >= gw || pcy >= gh) continue;
+                int kp = pcy * gw + pcx;
+                if (g2[kp] != 0 && lab[kp] == r && dt[kp] >= STICKY_FRAC * rBestDt[r]) { x = pp[0]; y = pp[1]; break; }
+            }
             boolean ok = true;
+            if (rCls[r] == Detector.BLACK || rCls[r] == Detector.GRAY) {
+                int same = 0;
+                for (float[] a : acc) if ((int) a[3] == rCls[r]) same++;
+                if (same >= MAX_NEUTRAL) ok = false;
+            }
             for (float[] a : acc) {
                 float d = (float) Math.hypot(x - a[0], y - a[1]);
                 if (d < 1.1f * (rs + a[2])) { ok = false; break; }
@@ -559,10 +585,13 @@ final class PhotoDetector {
         int n = acc.size();
         int keep = density == ALL ? Math.min(n, MAX_ALL)
                 : (density == MID ? Math.min((n + 1) / 2, MAX_MID) : Math.min((n + 7) / 8, MAX_FEW));
-        for (int i = 0; i < keep && i < n; i++) {
+        int kept = Math.min(keep, n);
+        prevPos = new float[kept][];
+        for (int i = 0; i < kept; i++) {
             float[] a = acc.get(i);
             float diam = a[2] / 0.275f; // Detector.symbolRadius = en kucuk kenar x 0.5 x 0.55
             out.add(new Detector.Item(a[0], a[1], diam, diam, (int) a[3], false));
+            prevPos[i] = new float[]{a[0], a[1], a[3]};
         }
         return out;
     }

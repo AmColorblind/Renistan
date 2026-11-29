@@ -647,6 +647,7 @@ public class CaptureService extends Service {
             if (resetStab) {
                 resetStab = false;
                 stabilizer.reset();
+                if (photoDetector != null) photoDetector.reset();
             }
             long td0 = System.nanoTime();
             List<Detector.Item> raw;
