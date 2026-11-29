@@ -28,6 +28,8 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
 - **Simge zemini**: Çerçeve (açık simge, siyah kenarlık; varsayılan) ya da Koyu plaka (koyu zemine beyaz simge; beyaz ve siyah zeminde de okunur).
 - Ekranın üstünde sabit bir önizleme durur (yarısı siyah, yarısı beyaz zemin, 8 renkli top, köşe kutusu). Ayar değişince yeniden çizilir; tarama yapmaz.
 - Uygulamayı son uygulamalar listesinden kaydırarak kapatırsan servis, simgeler ve ON/OFF düğmesi de kapanır.
+- Simgeler ekranın gerçek boyuna göre çizilir. 3 tuşlu gezinme çubuğu açıkken simge katmanı ekrandan çubuk kadar (≈48 dp) kısa kalır; konum buna göre düzeltilir
+  (düzeltilmeseydi etiketler ekranın altına doğru gittikçe daha çok yukarı kayardı). Ölçüm yazısında katman kısaysa `kısa138` gibi bir not görünür.
 
 ## Renk adları (30)
 

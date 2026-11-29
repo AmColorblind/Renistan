@@ -251,6 +251,7 @@ public class CaptureService extends Service {
 
     private void addOverlay() {
         overlay = new OverlayView(this);
+        overlay.setScreen(realW, realH); // olcek gercek ekran boyundan (gezinme cubugu aciksa pencere kisa kalir)
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -339,6 +340,14 @@ public class CaptureService extends Service {
         }
     }
 
+    /** Simge katmani ekrandan kisaysa (gezinme cubugu acik) kac px kisa oldugunu olcum yazisina ekler: " kısa138". */
+    private String shortText() {
+        OverlayView ov = overlay;
+        if (ov == null || ov.getHeight() <= 0) return "";
+        int dh = realH - ov.getHeight();
+        return dh > 2 ? " kısa" + dh : "";
+    }
+
     /** Saniyede bir (bg thread): sayaclari yazilara cevirir, dugmeyi yeniler. */
     private void statsTick() {
         if (destroyed || bg == null) return;
@@ -360,7 +369,7 @@ public class CaptureService extends Service {
                 "tarama " + lastDet + " ms",
                 String.format(java.util.Locale.US, "%.1f", statScans * 1000f / el) + " tarama/sn",
                 Math.round(statFrames * 1000f / el) + " kare/sn" + battTempText,
-                "titreme D" + stabilizer.flickD + " T" + stabilizer.flickT,
+                "titreme D" + stabilizer.flickD + " T" + stabilizer.flickT + shortText(),
                 "son " + last};
         statFrames = 0;
         statScans = 0;
