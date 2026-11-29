@@ -270,23 +270,6 @@ public class MainActivity extends Activity {
         TextView verInfo = label(root, "Sürüm: " + versionText(), 13, false);
         verInfo.setTextColor(0xFFB0B0B0);
 
-        label(root, "Deney: temiz ekran görüntüsü (Android 14 ve üstü)", 18, true);
-        TextView probeInfo = label(root, "Erişilebilirlik servisi, simgelerimizi görmeden uygulamanın kendi "
-                + "penceresinin görüntüsünü alabiliyor mu diye dener. Sol üstte küçük bir önizleme çıkar "
-                + "(dokunursan kapanır), 3 dakika sonra kendi durur. Önizlemede simge yoksa yöntem işe yarıyor "
-                + "demektir. Hiçbir şey kaydedilmez ya da gönderilmez.\n\n"
-                + "Adımlar: 1) Düğmeye bas, açılan listeden RenkAyırt'ı aç. "
-                + "2) \"Kısıtlı ayar\" çıkarsa: Ayarlar → Uygulamalar → RenkAyırt → sağ üst ⋮ → "
-                + "Kısıtlı ayara izin ver (yol telefona göre değişebilir), sonra tekrar aç. "
-                + "3) Buraya dönüp düğmeye tekrar bas, simgeleri açıp Reels'e geç. İş bitince servisi kapat.", 13, false);
-        probeInfo.setTextColor(0xFFB0B0B0);
-        button(root, "Deneyi başlat (erişilebilirlik)", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startProbe();
-            }
-        });
-
         label(root, "Simge listesi", 18, true);
         TextView legendInfo = label(root, "Renkler ailelere göre gruplu, her ailede açıktan koyuya sıralı. "
                 + "Satırda renk adı, 3 harfli kod ve sayı yazar. "
@@ -326,28 +309,6 @@ public class MainActivity extends Activity {
             moveTaskToBack(true);
         } else {
             Toast.makeText(this, "Ekran yakalama izni verilmedi", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    /** Erisilebilirlik denemesi: servis aciksa 3 dakikalik deneyi baslatir, kapaliysa erisilebilirlik ayarlarini acar. */
-    private void startProbe() {
-        if (Build.VERSION.SDK_INT < 34) {
-            Toast.makeText(this, "Bu deney Android 14 ve üstü ister (bu telefon: Android " + Build.VERSION.RELEASE + ")",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (AccessProbeService.restart()) {
-            Toast.makeText(this, "Deney başladı (3 dk). Simgeleri açıp Reels'e geç, sol üstteki önizlemeye bak.",
-                    Toast.LENGTH_LONG).show();
-            moveTaskToBack(true);
-            return;
-        }
-        Toast.makeText(this, "Önce listeden RenkAyırt'ı aç, sonra buraya dönüp düğmeye tekrar bas.",
-                Toast.LENGTH_LONG).show();
-        try {
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        } catch (Exception e) {
-            Toast.makeText(this, "Ayarlar açılamadı. Elle aç: Ayarlar → Erişilebilirlik", Toast.LENGTH_LONG).show();
         }
     }
 

@@ -32,21 +32,7 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
 - Uygulamayı son uygulamalar listesinden kaydırarak kapatırsan servis, simgeler ve ON/OFF düğmesi de kapanır.
 - Simgeler ekranın gerçek boyuna göre çizilir. 3 tuşlu gezinme çubuğu açıkken simge katmanı ekrandan çubuk kadar (≈48 dp) kısa kalır; konum buna göre düzeltilir
   (düzeltilmeseydi etiketler ekranın altına doğru gittikçe daha çok yukarı kayardı). Ölçüm yazısında katman kısaysa `kısa138` gibi bir not görünür.
-
-## Deney: temiz ekran görüntüsü (erişilebilirlik, Android 14+)
-
-Soru: erişilebilirlik servisi, uygulamanın kendi penceresinin görüntüsünü bizim simge katmanımız **olmadan** alabilir mi?
-Alabilirse simgeler kendi kendini görmez (şimdi görüntüdeki eski simgeler maskelenerek idare ediliyor), tarama daha temiz olur.
-Bu **kalıcı özellik değil**, sadece deney (`AccessProbeService.java`).
-
-- Ayarlar ekranında "Deneyi başlat (erişilebilirlik)". İlk basışta erişilebilirlik ayarları açılır; listeden RenkAyırt (deney) açılır.
-  Android 13+ yan yükleme uygulamalarında "Kısıtlı ayar" çıkabilir: Ayarlar → Uygulamalar → RenkAyırt → sağ üst ⋮ → Kısıtlı ayara izin ver (yol telefona göre değişir), sonra tekrar açılır.
-- Servis açıkken düğmeye basınca 3 dakikalık tur başlar: her 2 sn'de bir, ekran açıksa, ön plandaki uygulama penceresinin görüntüsü istenir
-  (`takeScreenshotOfWindow`), 360 piksel genişliğe küçültülür (tarayıcının gördüğü boyut) ve sol üstte küçük bir önizlemede gösterilir.
-  Altında süre, boyut, pencere sahibi (paket adı), parlaklık, sayaçlar ve hata kodu yazar. Önizlemeye dokunmak turu bitirir; 3 dk sonra tur kendi biter.
-- Yorum: simgeler açıkken önizlemede **simge yoksa** yöntem işe yarıyor; simge varsa katman görüntüye giriyor demektir. Siyah çıkarsa pencere korumalıdır.
-- Hiçbir şey kaydedilmez ya da gönderilmez (uygulamada internet izni yok). Servis sadece pencere listesi ve ekran görüntüsü ister; iş bitince Ayarlar → Erişilebilirlik'ten kapatılabilir.
-- Android 14 altında çalışmaz (`takeScreenshotOfWindow` Android 14 ile geldi).
+- İzinler: ekran yakalama, üstte gösterme, bildirim. Erişilebilirlik servisi ve internet izni yoktur.
 
 ## Renk adları (30)
 
