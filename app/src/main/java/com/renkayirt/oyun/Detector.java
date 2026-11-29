@@ -17,7 +17,9 @@ public final class Detector {
             TEAL = 13, MAGENTA = 14, BROWN = 15,
             NAVY = 16, LAVENDER = 17, PERI = 18, MINT = 19, CREAM = 20, PEACH = 21, ROSE = 22,
             MAUVE = 23, OLIVE = 24, DKPURPLE = 25, DKTEAL = 26, DKMAGENTA = 27, BEIGE = 28;
-    public static final int NCLS = 28;
+    /** Siyah ve gri: sadece fotograf modunda adlandirilir (PhotoDetector). Oyun modu bunlari hic uretmez. */
+    public static final int BLACK = 29, GRAY = 30;
+    public static final int NCLS = 30;
     private static final int AZURE_PART = 60; // sadece ic etiket, disariya CYAN olarak cikar
 
     public static final class Item {

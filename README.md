@@ -1,8 +1,9 @@
 # RenkAyırt Oyun
 
 Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, sayı veya 3 harfli renk kısaltması (BEY, SAR, MAV...) çizen Android uygulaması.
+Ücretsiz ve açık kaynak; kullanılan her şey (şekiller, adlar, kodlar, yazı tipi) telifsizdir.
 
-- APK: GitHub'da **Actions** sekmesi → son çalışma → **RenkAyirt-APK**.
+- APK: GitHub'da **Actions** sekmesi → son çalışma → **RenkAyirt-APK**. Yeni APK kurmadan önce eskisini kaldır.
 - Kod: `app/src/main/java/com/renkayirt/oyun/`
 - Renk tanıma: `Detector.java` (Basit mod), `PhotoDetector.java` (Fotoğraf modu), semboller: `SymbolPainter.java`
 
@@ -10,7 +11,54 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
 
 - **Basit**: oyun, düğme ve sade ekranlar için. Sık tarar.
 - **Fotoğraf / karmaşık ekran**: fotoğraf, video, galeri için. Büyük renk alanlarının ortasına simge koyar,
-  3 kat seyrek tarar. Beyaz, gri ve siyah yerlere simge konmaz.
+  3 kat seyrek tarar. Beyaz, gri ve siyah da adlandırılır (BEY, GRİ, SYH); siyah bir yerde SYH görmek uygulamanın çalıştığını gösterir.
+  Gölgeli koyu bölgeler (kahverengi, zeytin, koyu yeşil/turkuaz/mor/fuşya, lacivert) yumuşak geçişle bağlı oldukları
+  daha açık komşuya katılır: kırmızı topun koyu kenarı da Kırmızı olur. Keskin kenarla ayrılan ya da tek duran koyu renkler adını korur.
   Ekranın 2/3'ünden fazlasını tek renk kaplarsa o renk sağ üst köşedeki kutuda gösterilir.
+  Kendi yüzen düğmemiz ve ölçüm yazısı taranmaz (siyah diye etiketlenmesin).
   Simge yoğunluğu: Az (en büyük alanların 8'de biri, en fazla 12), Orta (yarısı, en fazla 40), Çok (hepsi, en fazla 120; ısınabilir).
 - Daire (dokununca o yerin rengini söyler) ve otomatik mod sonra eklenecek.
+
+## Ayarlar
+
+- **Simge stili**: Şekiller, Harfler, Sayılar, 3 harf (renk kısaltması).
+- **Simge zemini**: Çerçeve (açık simge, siyah kenarlık; varsayılan) ya da Koyu plaka (koyu zemine beyaz simge; beyaz ve siyah zeminde de okunur).
+- Ekranın üstünde sabit bir önizleme durur (yarısı siyah, yarısı beyaz zemin, 8 renkli top, köşe kutusu). Ayar değişince yeniden çizilir; tarama yapmaz.
+- Uygulamayı son uygulamalar listesinden kaydırarak kapatırsan servis, simgeler ve ON/OFF düğmesi de kapanır.
+
+## Renk adları (30)
+
+Her renk tek kelimelik farklı bir ad alır; 3 harfli kod adın kısaltmasıdır. Siyah ve Gri sadece Fotoğraf modunda kullanılır.
+
+| No | Ad | Kod | Şekil | Harf |
+|----|----|-----|-------|------|
+| 1 | Beyaz | BEY | halka | B |
+| 2 | Sarı | SAR | yıldız | S |
+| 3 | Turuncu | TUR | baklava | T |
+| 4 | Somon (açık kırmızı) | SOM | kalp | O |
+| 5 | Kırmızı | KRM | çarpı | K |
+| 6 | Pembe | PEM | aşağı üçgen | P |
+| 7 | Mor | MOR | artı | M |
+| 8 | Mavi | MAV | dolu kare | V |
+| 9 | Gök (açık mavi) | GÖK | boş kare | A |
+| 10 | Çam (koyu yeşil) | ÇAM | dolu daire | D |
+| 11 | Yeşil | YEŞ | yukarı üçgen | Y |
+| 12 | Limon (açık yeşil) | LİM | iki çizgi | L |
+| 13 | Turkuaz | TKZ | altıgen | Z |
+| 14 | Fuşya (magenta) | FUŞ | hedef | F |
+| 15 | Kahverengi | KAH | sağ üçgen | N |
+| 16 | Lacivert | LCV | beşgen | C |
+| 17 | Lavanta (açık mor) | LAV | yarım daire | H |
+| 18 | Menekşe (soluk mavi-mor) | MEN | boş üçgen | R |
+| 19 | Nane (soluk yeşil) | NNE | boş baklava | Π |
+| 20 | Krem | KRE | yukarı ok | J |
+| 21 | Şeftali | ŞFT | hilal | Θ |
+| 22 | Gül (soluk kırmızı) | GÜL | üç nokta | W |
+| 23 | Eflatun (soluk mor-pembe) | EFL | L harfi şekli | X |
+| 24 | Zeytin (koyu sarı-yeşil) | ZYT | T harfi şekli | Ω |
+| 25 | Patlıcan (koyu mor) | PTL | dört köşeli yıldız | Σ |
+| 26 | Petrol (koyu turkuaz) | PET | zikzak | Δ |
+| 27 | Erik (koyu fuşya) | ERK | kare ve nokta | Φ |
+| 28 | Bej | BEJ | üç dikey çizgi | Ψ |
+| 29 | Siyah | SYH | damla | İ |
+| 30 | Gri | GRİ | kum saati | Ü |

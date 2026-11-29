@@ -4,44 +4,76 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 
 /** Renk siniflari icin sekil, harf veya sayi cizer. Hem yuzey hem liste ekrani kullanir. */
 final class SymbolPainter {
 
-    static final String[] NAMES = {"", "Beyaz", "Sarı", "Turuncu", "Somon (açık kırmızı)", "Koyu kırmızı",
-            "Pembe", "Mor", "Mavi", "Açık mavi", "Koyu yeşil", "Yeşil", "Açık yeşil (lime)",
+    /** Renk adlari: parantez oncesi tek kelimelik ad ekranda ve listede gorunur, parantez ici kisa aciklamadir. */
+    static final String[] NAMES = {"", "Beyaz", "Sarı", "Turuncu", "Somon (açık kırmızı)", "Kırmızı",
+            "Pembe", "Mor", "Mavi", "Gök (açık mavi)", "Çam (koyu yeşil)", "Yeşil", "Limon (açık yeşil)",
             "Turkuaz", "Fuşya (magenta)", "Kahverengi",
-            "Lacivert", "Lavanta (açık mor)", "Soluk mavi-mor", "Nane yeşili", "Krem", "Şeftali",
-            "Gül (soluk kırmızı)", "Eflatun (soluk mor-pembe)", "Zeytin (koyu sarı-yeşil)", "Koyu mor",
-            "Koyu turkuaz", "Koyu fuşya (erik)", "Bej"};
+            "Lacivert", "Lavanta (açık mor)", "Menekşe (soluk mavi-mor)", "Nane (soluk yeşil)", "Krem", "Şeftali",
+            "Gül (soluk kırmızı)", "Eflatun (soluk mor-pembe)", "Zeytin (koyu sarı-yeşil)", "Patlıcan (koyu mor)",
+            "Petrol (koyu turkuaz)", "Erik (koyu fuşya)", "Bej", "Siyah", "Gri"};
     static final String[] LETTERS = {"", "B", "S", "T", "O", "K", "P", "M", "V", "A", "D", "Y", "L", "Z", "F", "N",
-            "C", "H", "R", "\u03A0", "J", "\u0398", "W", "X", "\u03A9", "\u03A3", "\u0394", "\u03A6", "\u03A8"};
+            "C", "H", "R", "\u03A0", "J", "\u0398", "W", "X", "\u03A9", "\u03A3", "\u0394", "\u03A6", "\u03A8",
+            "\u0130", "\u00DC"};
     /** Renk adinin 3 harfli kisaltmasi (Turkce). Sira NAMES ile ayni. */
-    static final String[] CODES = {"", "BEY", "SAR", "TUR", "SOM", "KIR", "PEM", "MOR", "MAV", "AMV",
-            "KYE", "YE\u015E", "LIM", "TKZ", "FU\u015E", "KAH",
-            "LAC", "LAV", "SMM", "NAN", "KRE", "\u015EEF", "G\u00DCL", "EFL", "ZEY", "KMO",
-            "KTZ", "ERK", "BEJ"};
+    static final String[] CODES = {"", "BEY", "SAR", "TUR", "SOM", "KRM", "PEM", "MOR", "MAV", "G\u00D6K",
+            "\u00C7AM", "YE\u015E", "L\u0130M", "TKZ", "FU\u015E", "KAH",
+            "LCV", "LAV", "MEN", "NNE", "KRE", "\u015EFT", "G\u00DCL", "EFL", "ZYT", "PTL",
+            "PET", "ERK", "BEJ", "SYH", "GR\u0130"};
     static final String[] SHAPE_NAMES = {"", "halka", "yıldız", "baklava", "kalp", "çarpı", "aşağı üçgen",
             "artı", "dolu kare", "boş kare", "dolu daire", "yukarı üçgen", "iki çizgi",
             "altıgen", "hedef", "sağ üçgen",
             "beşgen", "yarım daire", "boş üçgen", "boş baklava", "yukarı ok", "hilal", "üç nokta",
-            "L harfi şekli", "T harfi şekli", "dört köşeli yıldız", "zikzak", "kare ve nokta", "üç dikey çizgi"};
+            "L harfi şekli", "T harfi şekli", "dört köşeli yıldız", "zikzak", "kare ve nokta", "üç dikey çizgi",
+            "damla", "kum saati"};
+    /** Her sinifin tipik rengi (RGB): liste ve onizleme icin. PhotoDetector.classOf bu renkleri ayni sinifa koyar. */
+    static final int[] REP_COLORS = {0x000000,
+            0xFFFFFF, 0xFFDD00, 0xFF8C00, 0xFF786E, 0xE6191E, 0xFFA0FF, 0x8C28C8, 0x1E5AFF, 0x78E6FA,
+            0x146E32, 0x28C83C, 0xB4E614, 0x00C896, 0xE614AA, 0x96552D,
+            0x141E78, 0xBEA0FF, 0x8C96FF, 0x96EBAA, 0xFFF0A0, 0xFFC396,
+            0xF08296, 0xC882C8, 0x828214, 0x501E6E,
+            0x0A645A, 0x8C1464, 0xE1C8A0, 0x000000, 0x808080};
 
     private static final int FILL = 0xFFE6E6E6;
     private static final int EDGE = 0xFF000000;
+    private static final int PLATE = 0xEB121212;      // koyu plaka (alfa 235/255)
+    private static final int PLATE_FG = 0xFFFFFFFF;   // plaka uzerindeki simge ve halka: beyaz
     private static final Path PATH = new Path();
     private static final Path PATH_A = new Path();
     private static final Path PATH_B = new Path();
     private static final RectF OVAL = new RectF();
+    // Gecerli cizimin renkleri (sadece arayuz is parcacigindan cagrilir): plakada kenarlik yok, simge beyaz
+    private static int sFill = FILL;
+    private static int sEdge = EDGE;
 
     private SymbolPainter() { }
 
+    /** Siyah kenarlikli (varsayilan) cizim. */
     static void draw(Canvas c, int cls, int style, float cx, float cy, float r, Paint p) {
-        float h = r * 0.16f;
+        draw(c, cls, style, cx, cy, r, p, false);
+    }
+
+    /**
+     * plate = true: simge koyu bir plakanin (daire ya da hap) uzerine beyaz cizilir; ne renk olursa olsun okunur.
+     * Plaka en fazla 1.24 x r yaricapa sigar, yani Detector.fillRadius (1.3 x r) icinde kalir.
+     */
+    static void draw(Canvas c, int cls, int style, float cx, float cy, float r, Paint p, boolean plate) {
+        sFill = plate ? PLATE_FG : FILL;
+        sEdge = plate ? 0 : EDGE;
+        float h = r * 0.2f; // kenarlik kalinligi
         if (style >= 1 && style <= 3) {
             // 1 = harf, 2 = sayi, 3 = 3 harfli kisaltma
-            text(c, style == 1 ? LETTERS[cls] : style == 2 ? String.valueOf(cls) : CODES[cls], cx, cy, r, h, p);
+            text(c, style == 1 ? LETTERS[cls] : style == 2 ? String.valueOf(cls) : CODES[cls], cx, cy, r, h, p, plate);
             return;
+        }
+        if (plate) {
+            plateCircle(c, cx, cy, r * 1.1f, p);
+            r *= 0.8f;
+            h = 0f;
         }
         PATH.reset();
         switch (cls) {
@@ -259,20 +291,61 @@ final class SymbolPainter {
                 PATH.lineTo(cx + r * 0.58f, cy + r * 0.78f);
                 stroke(c, r * 0.28f, h, p);
                 break;
+            case 29: {
+                // damla: ustte sivri uc, altta yuvarlak govde (sivri uc daireye teget cizilir)
+                PATH.addCircle(cx, cy + r * 0.28f, r * 0.64f, Path.Direction.CW);
+                PATH.moveTo(cx, cy - r * 0.98f);
+                PATH.lineTo(cx + r * 0.551f, cy - r * 0.045f);
+                PATH.lineTo(cx - r * 0.551f, cy - r * 0.045f);
+                PATH.close();
+                fill(c, h, p);
+                break;
+            }
+            case 30:
+                // kum saati: ust ve alt kenari duz iki ucgen, ortada birlesir
+                PATH.moveTo(cx - r * 0.75f, cy - r * 0.85f);
+                PATH.lineTo(cx + r * 0.75f, cy - r * 0.85f);
+                PATH.lineTo(cx - r * 0.75f, cy + r * 0.85f);
+                PATH.lineTo(cx + r * 0.75f, cy + r * 0.85f);
+                PATH.close();
+                fill(c, h, p);
+                break;
             default:
-                text(c, String.valueOf(cls), cx, cy, r, h, p);
+                text(c, String.valueOf(cls), cx, cy, r, h, p, false);
                 break;
         }
+    }
+
+    private static void plateCircle(Canvas c, float cx, float cy, float rad, Paint p) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(PLATE);
+        c.drawCircle(cx, cy, rad, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(rad * 0.075f);
+        p.setColor(PLATE_FG);
+        c.drawCircle(cx, cy, rad, p);
+    }
+
+    private static void platePill(Canvas c, float cx, float cy, float hw, float hh, Paint p) {
+        OVAL.set(cx - hw, cy - hh, cx + hw, cy + hh);
+        float rr = Math.min(hw, hh);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(PLATE);
+        c.drawRoundRect(OVAL, rr, rr, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(hh * 0.09f);
+        p.setColor(PLATE_FG);
+        c.drawRoundRect(OVAL, rr, rr, p);
     }
 
     private static void stroke(Canvas c, float w, float h, Paint p) {
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
-        p.setColor(EDGE);
+        p.setColor(sEdge);
         p.setStrokeWidth(w + 2 * h);
         c.drawPath(PATH, p);
-        p.setColor(FILL);
+        p.setColor(sFill);
         p.setStrokeWidth(w);
         c.drawPath(PATH, p);
     }
@@ -281,17 +354,18 @@ final class SymbolPainter {
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
-        p.setColor(EDGE);
+        p.setColor(sEdge);
         p.setStrokeWidth(h * 2);
         c.drawPath(PATH, p);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(FILL);
+        p.setColor(sFill);
         c.drawPath(PATH, p);
     }
 
-    private static void text(Canvas c, String s, float cx, float cy, float r, float h, Paint p) {
+    private static void text(Canvas c, String s, float cx, float cy, float r, float h, Paint p, boolean plate) {
         p.setTextAlign(Paint.Align.CENTER);
-        p.setFakeBoldText(true);
+        p.setTypeface(Typeface.DEFAULT_BOLD); // sistemin gercek kalin yazisi (sahte kalin degil)
+        p.setFakeBoldText(false);
         float edge;
         if (s.length() >= 3) {
             // 3 harfli kisaltma: yazinin genisligi diger simgelerle ayni (2 x r) olsun, kenar yaziyla orantili
@@ -299,20 +373,24 @@ final class SymbolPainter {
             float wd = p.measureText(s);
             float size = wd > 0f ? Math.min(r * 1.45f, 2f * r * r / wd) : r;
             p.setTextSize(size);
-            edge = size * 0.15f;
+            edge = size * 0.21f;
+            if (plate) platePill(c, cx, cy, p.measureText(s) / 2f + r * 0.2f, size * 0.62f, p);
         } else {
-            p.setTextSize(r * (s.length() > 1 ? 1.45f : 1.9f));
+            float size = plate ? r * (s.length() > 1 ? 1.25f : 1.5f) : r * (s.length() > 1 ? 1.45f : 1.9f);
+            p.setTextSize(size);
             edge = h * 2.2f;
+            if (plate) plateCircle(c, cx, cy, r * 1.1f, p);
         }
         float y = cy - (p.descent() + p.ascent()) / 2f;
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeJoin(Paint.Join.ROUND);
-        p.setStrokeWidth(edge);
-        p.setColor(EDGE);
-        c.drawText(s, cx, y, p);
+        if (!plate) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStrokeWidth(edge);
+            p.setColor(sEdge);
+            c.drawText(s, cx, y, p);
+        }
         p.setStyle(Paint.Style.FILL);
-        p.setColor(FILL);
+        p.setColor(sFill);
         c.drawText(s, cx, y, p);
-        p.setFakeBoldText(false);
     }
 }

@@ -67,6 +67,7 @@ public class CaptureService extends Service {
     private boolean lastPhoto;           // onceki taramanin modu (mod degisince eski simgeler silinir)
     private int pendTries;               // ekran sabitken onay bekleyen simgeler icin yapilan ek tarama sayisi
     private int lastBadge;
+    private boolean lastPlate;           // onceki taramadaki simge zemini (cerceve / plaka)
     private SharedPreferences prefs;
     private int capW;
     private int capH;
@@ -142,6 +143,13 @@ public class CaptureService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    /** Uygulama son uygulamalar listesinden kaydirilip kapatilinca servisi, katmani ve yuzen dugmeyi de kapat. */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
@@ -645,6 +653,7 @@ public class CaptureService extends Service {
             int bdg = 0;
             if (photo) {
                 photoDetector.setSymbolDiscs(all, all.length / 4);
+                photoDetector.setIgnoreRect(bx0, by0, bx1, by1); // kendi yuzen dugmemiz (koyu) siyah diye etiketlenmesin
                 raw = photoDetector.detect(pixels, prefs.getInt("yogun", PhotoDetector.MID));
                 bdg = photoDetector.badge();
             } else {
@@ -661,6 +670,7 @@ public class CaptureService extends Service {
                 return true;
             }
             int style = prefs.getInt("stil", 0);
+            boolean plate = prefs.getInt("zemin", 0) == 1;
             float sf = prefs.getInt("boyut", 100) / 100f;
             float[] nd = new float[items.size() * 4];
             for (int i = 0; i < items.size(); i++) {
@@ -672,9 +682,11 @@ public class CaptureService extends Service {
             }
             discsB = discsA;
             discsA = nd;
-            boolean changed = style != lastStyle || sf != lastSf || bdg != lastBadge || !sameItems(items, lastItems);
-            if (symbolsOn && changed) overlay.update(items, capW, capH, style, sf, bdg);
+            boolean changed = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate
+                    || !sameItems(items, lastItems);
+            if (symbolsOn && changed) overlay.update(items, capW, capH, style, sf, bdg, plate);
             lastBadge = bdg;
+            lastPlate = plate;
             lastStyle = style;
             lastSf = sf;
             lastItems = items;

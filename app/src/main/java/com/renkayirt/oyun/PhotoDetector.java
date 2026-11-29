@@ -8,10 +8,10 @@ import java.util.List;
 
 /**
  * Fotograf ve karmasik ekranlar icin seyrek, az simgeli tarama. Android'e bagimli degildir.
- * Ekrani CELL x CELL piksellik karelere boler, her karenin rengini adlandirir (Detector.nameOf),
- * ayni renkli komsu kareleri alan olarak birlestirir ve her buyuk alanin en ic noktasina bir simge koyar.
- * Beyaz, gri, siyah ve koyu renklere simge konmaz. Ekranin 2/3'unden fazlasini tek renk kaplarsa
- * o renge simge konmaz; renk kosedeki rozetle bildirilir (badge()).
+ * Ekrani CELL x CELL piksellik karelere boler, her karenin rengini adlandirir (Detector.nameOf; beyaz, gri ve
+ * siyah dahil), ayni renkli komsu kareleri alan olarak birlestirir ve her buyuk alanin en ic noktasina bir simge koyar.
+ * Golgeli (koyu) bir bolge, yumusak gecisle bagli ayni tondaki daha acik bolgeye katilir: ana renk adi kalir.
+ * Ekranin 2/3'unden fazlasini tek renk kaplarsa o renge simge konmaz; renk kosedeki rozetle bildirilir (badge()).
  * Yogunluk: FEW = en buyuk alanlarin 8'de biri, MID = yarisi, ALL = hepsi.
  */
 final class PhotoDetector {
@@ -29,6 +29,22 @@ final class PhotoDetector {
     // her karenin icinde bakilan 4 nokta (dagilik)
     private static final int[] SX = {0, 3, 1, 2};
     private static final int[] SY = {1, 0, 3, 2};
+    // golge birlestirme: koyu "varyant" siniflar, yumusak gecisle bagli daha acik komsu alana katilir
+    private static final int MAXV = 48, NB = 6;            // en fazla varyant alan, alan basina izlenen komsu sayisi
+    private static final int SMOOTH_DV = 38;               // komsu iki karenin parlaklik farki (0-255) bundan azsa gecis yumusak
+    private static final float SMOOTH_DH = 25f;            // ... ve ton farki (derece) bundan azsa
+    private static final int MIN_SMOOTH = 3;               // en az bu kadar yumusak kenar cifti
+    private static final float LIGHTER = 0.08f;            // hedef alan ortalamada en az bu kadar daha parlak olmali
+    private static final boolean[] VARIANT = new boolean[64];
+    static {
+        VARIANT[Detector.BROWN] = true;
+        VARIANT[Detector.OLIVE] = true;
+        VARIANT[Detector.DKGREEN] = true;
+        VARIANT[Detector.DKTEAL] = true;
+        VARIANT[Detector.NAVY] = true;
+        VARIANT[Detector.DKPURPLE] = true;
+        VARIANT[Detector.DKMAGENTA] = true;
+    }
 
     private final int w, h;
     private final int y0;                                   // taranan ilk piksel satiri
@@ -38,12 +54,20 @@ final class PhotoDetector {
     private final int[] dt;                                 // en yakin kenara uzaklik (3-4 agirlikli, 1 kare = 3)
     private final int[] queue;
     private final int[] rArea, rBest, rBestDt, rSumX, rSumY;
+    private final int[] rSumR, rSumG, rSumB;                // alan renk toplamlari (golge birlestirme icin)
     private final byte[] rCls;
+    private final int[] cellRgb;                            // her karenin temsilci rengi (oyu kazanan ornek)
+    private final int[] rSlot, mergeTo;                     // alan -> varyant yuvasi; varyant alan -> katilacagi alan
+    private final int[] vReg = new int[MAXV];
+    private final int[] nbReg = new int[MAXV * NB], nbTot = new int[MAXV * NB], nbSm = new int[MAXV * NB];
+    private final byte[] nameCache = new byte[1 << 15];     // 5-5-5 bit renk -> sinif (-1: henuz hesaplanmadi)
     private final int[] cnt = new int[64];
     private final float[] rect = new float[4];
+    private final float[] ign = new float[4];               // kendi dugmemiz: bu dikdortgen okunmaz
     private float[] discs = new float[0];
     private int nDisc = 0;
     private int badge = 0;
+    private int voteRgb = 0;
 
     PhotoDetector(int w, int h) {
         this.w = w;
@@ -64,6 +88,13 @@ final class PhotoDetector {
         rSumX = new int[n];
         rSumY = new int[n];
         rCls = new byte[n];
+        rSumR = new int[n];
+        rSumG = new int[n];
+        rSumB = new int[n];
+        cellRgb = new int[n];
+        rSlot = new int[n];
+        mergeTo = new int[n];
+        Arrays.fill(nameCache, (byte) -1);
     }
 
     /** Taranan ilk satir. Bunun ustundeki pikseller (durum cubugu) okunmaz. */
@@ -73,6 +104,18 @@ final class PhotoDetector {
     void setSymbolDiscs(float[] d, int n) {
         discs = d;
         nDisc = n;
+    }
+
+    /** Okunmayacak dikdortgen (kucuk olcekte; kendi yuzen dugmemiz ve olcum yazisi). Bos dikdortgen = yok. */
+    void setIgnoreRect(int x0, int y0, int x1, int y1) {
+        if (x1 <= x0 || y1 <= y0) {
+            ign[0] = ign[1] = ign[2] = ign[3] = 0f;
+        } else {
+            ign[0] = x0 - 2f;
+            ign[1] = y0 - 2f;
+            ign[2] = x1 + 2f;
+            ign[3] = y1 + 2f;
+        }
     }
 
     /** Son taramada ekranin 2/3'unden fazlasini kaplayan renk (0 = yok). */
@@ -88,28 +131,48 @@ final class PhotoDetector {
         out[3] = out[1] + size;
     }
 
-    private static int nameOf(int rgb) {
+    /** Tek bir rengin (24 bit RGB) adi: 1..Detector.NCLS. Beyaz, gri ve siyah da ad alir. Testler ve onizleme de kullanir. */
+    static int classOf(int rgb) {
         int c = Detector.nameOf(rgb);
-        if (c == Detector.WHITE) return 0; // beyaz fotografta arka plan gibi: simge konmaz
         return c != 0 ? c : soft(rgb);
     }
 
-    /**
-     * Oyunun esikleri soluk ve koyu renkleri adsiz birakir. Fotografta bunlari da ton ailesine gore adlandir.
-     * Gri, beyaz ve siyah (doygunluk < 0.18 veya parlaklik < 0.2) yine adsiz kalir.
-     */
-    private static int soft(int rgb) {
-        int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
-        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
-        float v = mx / 255f;
-        if (v < 0.2f || mx == mn) return 0;
-        float s = (mx - mn) / (float) mx;
-        if (s < 0.18f) return 0;
+    /** Onbellekli ad: renk 5-5-5 bite indirilir (fotografta 8 seviyelik fark onemsiz), kovanin ortasi adlandirilir. */
+    private int name(int px) {
+        int key = ((px >> 19) & 31) << 10 | ((px >> 11) & 31) << 5 | ((px >> 3) & 31);
+        int v = nameCache[key];
+        if (v < 0) {
+            int r = ((key >> 10) << 3) | 4, g = (((key >> 5) & 31) << 3) | 4, b = ((key & 31) << 3) | 4;
+            v = classOf((r << 16) | (g << 8) | b);
+            nameCache[key] = (byte) v;
+        }
+        return v;
+    }
+
+    private static float hueOf(int r, int g, int b, int mx, int mn) {
         float d = mx - mn, hue;
         if (mx == r) hue = 60f * ((g - b) / d);
         else if (mx == g) hue = 60f * ((b - r) / d + 2f);
         else hue = 60f * ((r - g) / d + 4f);
         if (hue < 0f) hue += 360f;
+        return hue;
+    }
+
+    /**
+     * Oyunun esikleri soluk ve koyu renkleri adsiz birakir. Fotografta bunlari ton ailesine gore adlandir.
+     * Cok koyu (en parlak kanal < 56) = siyah. Renksiz (doygunluk < 0.18): en parlak kanal < 80 siyah, >= 224 beyaz, arasi gri.
+     * En parlak kanal < 80 ve doygunluk < 0.35 de siyah sayilir (goze siyah gorunur).
+     * Esikler 8'in kati: onbellek renkleri 8'lik kovalara indirdigi icin esik kovanin ortasindan gecmez.
+     */
+    private static int soft(int rgb) {
+        int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        if (mx < 56) return Detector.BLACK;
+        float v = mx / 255f;
+        float s = (mx - mn) / (float) mx;
+        if (s < 0.18f) return mx < 80 ? Detector.BLACK : (mx >= 224 ? Detector.WHITE : Detector.GRAY);
+        if (mx < 80 && s < 0.35f) return Detector.BLACK; // cok koyu ve soluk: goze siyah gorunur
+        float hue = hueOf(r, g, b, mx, mn);
         if (hue < 10f || hue >= 340f) return v < 0.55f ? Detector.DKRED : (s < 0.45f ? Detector.ROSE : Detector.SALMON);
         if (hue < 45f) return s >= 0.55f ? (v < 0.6f ? Detector.BROWN : Detector.ORANGE) : (v < 0.55f ? Detector.BROWN : Detector.BEIGE);
         if (hue < 70f) return v < 0.6f ? Detector.OLIVE : (s < 0.5f ? Detector.CREAM : Detector.YELLOW);
@@ -122,21 +185,162 @@ final class PhotoDetector {
         return v < 0.55f ? Detector.DKMAGENTA : (s < 0.45f ? Detector.MAUVE : Detector.MAGENTA);
     }
 
-    /** Karenin 4 noktasinin cogunlugu (esitlikte ilk gorulen). */
+    /** Karenin 4 noktasinin cogunlugu (esitlikte ilk gorulen). Kazanan sinifin ilk ornek rengi voteRgb'ye yazilir. */
     private int vote(int[] px, int x0, int yTop) {
-        int a = nameOf(px[(yTop + SY[0]) * w + x0 + SX[0]]);
-        int b = nameOf(px[(yTop + SY[1]) * w + x0 + SX[1]]);
-        int c = nameOf(px[(yTop + SY[2]) * w + x0 + SX[2]]);
-        int d = nameOf(px[(yTop + SY[3]) * w + x0 + SX[3]]);
+        int p0 = px[(yTop + SY[0]) * w + x0 + SX[0]];
+        int p1 = px[(yTop + SY[1]) * w + x0 + SX[1]];
+        int p2 = px[(yTop + SY[2]) * w + x0 + SX[2]];
+        int p3 = px[(yTop + SY[3]) * w + x0 + SX[3]];
+        int a = name(p0), b = name(p1), c = name(p2), d = name(p3);
         int na = 1 + (b == a ? 1 : 0) + (c == a ? 1 : 0) + (d == a ? 1 : 0);
         int nb = b == a ? 0 : 1 + (c == b ? 1 : 0) + (d == b ? 1 : 0);
         int nc = (c == a || c == b) ? 0 : 1 + (d == c ? 1 : 0);
         int nd = (d == a || d == b || d == c) ? 0 : 1;
         int best = a, bn = na;
-        if (nb > bn) { best = b; bn = nb; }
-        if (nc > bn) { best = c; bn = nc; }
-        if (nd > bn) { best = d; }
+        voteRgb = p0;
+        if (nb > bn) { best = b; bn = nb; voteRgb = p1; }
+        if (nc > bn) { best = c; bn = nc; voteRgb = p2; }
+        if (nd > bn) { best = d; voteRgb = p3; }
         return best;
+    }
+
+    /** Karenin merkezi rozetin ya da yuzen dugmenin altinda mi? */
+    private boolean masked(float cx, float cy) {
+        if (cx >= rect[0] && cx < rect[2] && cy >= rect[1] && cy < rect[3]) return true;
+        return cx >= ign[0] && cx < ign[2] && cy >= ign[1] && cy < ign[3];
+    }
+
+    /** Ayni renkli komsu kareleri alan olarak birlestir (4 komsu). Alan sayisini dondurur. */
+    private int labelRegions(int total) {
+        Arrays.fill(lab, -1);
+        int nr = 0;
+        for (int s = 0; s < total; s++) {
+            int c = g2[s];
+            if (c == 0 || lab[s] >= 0) continue;
+            int qh = 0, qt = 0, area = 0, sumX = 0, sumY = 0, sr = 0, sg = 0, sb = 0;
+            queue[qt++] = s;
+            lab[s] = nr;
+            while (qh < qt) {
+                int cur = queue[qh++];
+                int cx = cur % gw, cy = cur / gw;
+                area++;
+                sumX += cx;
+                sumY += cy;
+                int p = cellRgb[cur];
+                sr += (p >> 16) & 255;
+                sg += (p >> 8) & 255;
+                sb += p & 255;
+                if (cx > 0 && lab[cur - 1] < 0 && g2[cur - 1] == c) { lab[cur - 1] = nr; queue[qt++] = cur - 1; }
+                if (cx < gw - 1 && lab[cur + 1] < 0 && g2[cur + 1] == c) { lab[cur + 1] = nr; queue[qt++] = cur + 1; }
+                if (cy > 0 && lab[cur - gw] < 0 && g2[cur - gw] == c) { lab[cur - gw] = nr; queue[qt++] = cur - gw; }
+                if (cy < gh - 1 && lab[cur + gw] < 0 && g2[cur + gw] == c) { lab[cur + gw] = nr; queue[qt++] = cur + gw; }
+            }
+            rArea[nr] = area;
+            rSumX[nr] = sumX;
+            rSumY[nr] = sumY;
+            rSumR[nr] = sr;
+            rSumG[nr] = sg;
+            rSumB[nr] = sb;
+            rCls[nr] = (byte) c;
+            rBestDt[nr] = -1;
+            rBest[nr] = s;
+            nr++;
+        }
+        return nr;
+    }
+
+    /** Alanin ortalama parlakligi (0..1). */
+    private float meanV(int r) {
+        int m = Math.max(rSumR[r], Math.max(rSumG[r], rSumB[r]));
+        return m / (255f * rArea[r]);
+    }
+
+    /** Iki komsu karenin rengi yumusak bir gecis mi (golge/isik degisimi), yoksa keskin bir kenar mi? */
+    private static boolean smoothPair(int pa, int pb) {
+        int ra = (pa >> 16) & 255, ga = (pa >> 8) & 255, ba = pa & 255;
+        int rb = (pb >> 16) & 255, gb = (pb >> 8) & 255, bb = pb & 255;
+        int mxa = Math.max(ra, Math.max(ga, ba)), mna = Math.min(ra, Math.min(ga, ba));
+        int mxb = Math.max(rb, Math.max(gb, bb)), mnb = Math.min(rb, Math.min(gb, bb));
+        if (Math.abs(mxa - mxb) > SMOOTH_DV) return false;
+        if (mxa == 0 || mxb == 0 || (mxa - mna) < 0.18f * mxa || (mxb - mnb) < 0.18f * mxb) return false; // renksizde ton belirsiz
+        float dh = Math.abs(hueOf(ra, ga, ba, mxa, mna) - hueOf(rb, gb, bb, mxb, mnb));
+        if (dh > 180f) dh = 360f - dh;
+        return dh <= SMOOTH_DH;
+    }
+
+    /** Varyant alan (ka'nin alani) ile renkli komsusu (kb'nin alani) arasindaki bir kenar ciftini sayar. */
+    private void countPair(int ka, int kb) {
+        int ra = lab[ka], rb = lab[kb];
+        if (ra < 0 || rb < 0 || ra == rb) return;
+        int sa = rSlot[ra], sb = rSlot[rb];
+        if ((sa >= 0) == (sb >= 0)) return;
+        int slot = sa >= 0 ? sa : sb;
+        int other = sa >= 0 ? rb : ra;
+        int oc = rCls[other];
+        if (oc < 2 || oc > 28 || VARIANT[oc]) return; // beyaz/siyah/gri ve baska varyantlar hedef olamaz
+        boolean sm = smoothPair(cellRgb[ka], cellRgb[kb]);
+        int base = slot * NB;
+        for (int e = 0; e < NB; e++) {
+            int idx = base + e;
+            if (nbReg[idx] == other) { nbTot[idx]++; if (sm) nbSm[idx]++; return; }
+            if (nbReg[idx] < 0) { nbReg[idx] = other; nbTot[idx] = 1; nbSm[idx] = sm ? 1 : 0; return; }
+        }
+    }
+
+    /**
+     * Golgeli koyu bolgeleri ana renge katar: koyu varyant sinifli (kahverengi, zeytin, koyu yesil/turkuaz/mor/fuşya, lacivert)
+     * bir alanin, kenarinin cogu yumusak gecisle (ayni ton, yakin parlaklik) bagli oldugu DAHA ACIK renkli bir komsusu varsa
+     * o komsunun sinifina gecer. Keskin kenarla ayrilan ya da tek basina duran koyu renkler adini korur.
+     * Bir seyi degistirdiyse true doner (alanlar yeniden numaralanmali).
+     */
+    private boolean mergeShades(int nr, int total) {
+        int nv = 0;
+        for (int r = 0; r < nr; r++) {
+            if (VARIANT[rCls[r]] && nv < MAXV) {
+                rSlot[r] = nv;
+                vReg[nv] = r;
+                mergeTo[r] = -1;
+                nv++;
+            } else {
+                rSlot[r] = -1;
+            }
+        }
+        if (nv == 0) return false;
+        Arrays.fill(nbReg, 0, nv * NB, -1);
+        Arrays.fill(nbTot, 0, nv * NB, 0);
+        Arrays.fill(nbSm, 0, nv * NB, 0);
+        for (int y = 0; y < gh; y++) {
+            for (int x = 0; x < gw; x++) {
+                int k = y * gw + x;
+                if (g2[k] == 0) continue;
+                if (x < gw - 1 && g2[k + 1] != 0 && g2[k + 1] != g2[k]) countPair(k, k + 1);
+                if (y < gh - 1 && g2[k + gw] != 0 && g2[k + gw] != g2[k]) countPair(k, k + gw);
+            }
+        }
+        boolean any = false;
+        for (int s = 0; s < nv; s++) {
+            int rv = vReg[s];
+            float vMean = meanV(rv);
+            int bestIdx = -1, bestSm = 0;
+            for (int e = 0; e < NB; e++) {
+                int idx = s * NB + e;
+                int o = nbReg[idx];
+                if (o < 0) break;
+                if (nbSm[idx] < MIN_SMOOTH || nbSm[idx] * 2 < nbTot[idx]) continue;
+                if (meanV(o) < vMean + LIGHTER) continue;
+                if (nbSm[idx] > bestSm) { bestSm = nbSm[idx]; bestIdx = idx; }
+            }
+            if (bestIdx >= 0) {
+                mergeTo[rv] = nbReg[bestIdx];
+                any = true;
+            }
+        }
+        if (!any) return false;
+        for (int k = 0; k < total; k++) {
+            int r = lab[k];
+            if (r >= 0 && rSlot[r] >= 0 && mergeTo[r] >= 0) g2[k] = rCls[mergeTo[r]];
+        }
+        return true;
     }
 
     /** px: kucultulmus ekran goruntusu (ARGB, w x h). density: FEW / MID / ALL. */
@@ -147,15 +351,17 @@ final class PhotoDetector {
         badgeRect(w, h, rect);
         final int total = gw * gh;
 
-        // 1) her karenin rengi (rozetin altindaki kareler okunmaz)
+        // 1) her karenin rengi (rozetin ve yuzen dugmenin altindaki kareler okunmaz)
         for (int j = 0; j < gh; j++) {
             int top = y0 + j * CELL;
             for (int i = 0; i < gw; i++) {
-                int cx = i * CELL + CELL / 2, cy = top + CELL / 2;
-                if (cx >= rect[0] && cx < rect[2] && cy >= rect[1] && cy < rect[3]) {
-                    g[j * gw + i] = 0;
+                int idx = j * gw + i;
+                if (masked(i * CELL + CELL / 2f, top + CELL / 2f)) {
+                    g[idx] = 0;
+                    cellRgb[idx] = 0;
                 } else {
-                    g[j * gw + i] = (byte) vote(px, i * CELL, top);
+                    g[idx] = (byte) vote(px, i * CELL, top);
+                    cellRgb[idx] = voteRgb;
                 }
             }
         }
@@ -178,13 +384,31 @@ final class PhotoDetector {
             int best = 0, bc = 0;
             for (int k = 1; k < 64; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
             byte fillCls = (inb > 0 && bc * 2 >= inb) ? (byte) best : 0;
+            int fillRgb = 0;
+            if (fillCls != 0) {
+                // dolgu karelerinin rengi: halkada bu sinifi tasiyan ilk karenin rengi (golge birlestirme icin)
+                for (int a = 0; a < 16; a++) {
+                    double ang = a * Math.PI / 8.0;
+                    int sx = Math.round(cx + (float) Math.cos(ang) * dr * 1.5f);
+                    int sy = Math.round(cy + (float) Math.sin(ang) * dr * 1.5f);
+                    if (sx < 0 || sy < y0) continue;
+                    int ci = sx / CELL, cj = (sy - y0) / CELL;
+                    if (ci >= gw || cj >= gh) continue;
+                    if (g[cj * gw + ci] == fillCls) { fillRgb = cellRgb[cj * gw + ci]; break; }
+                }
+            }
             float mr = Math.max(dr * 1.3f, discs[di * 4 + 3]);
             int i0 = Math.max(0, (int) ((cx - mr) / CELL)), i1 = Math.min(gw - 1, (int) ((cx + mr) / CELL));
             int j0 = Math.max(0, (int) ((cy - mr - y0) / CELL)), j1 = Math.min(gh - 1, (int) ((cy + mr - y0) / CELL));
             for (int j = j0; j <= j1; j++) {
                 for (int i = i0; i <= i1; i++) {
                     float ddx = (i + 0.5f) * CELL - cx, ddy = y0 + (j + 0.5f) * CELL - cy;
-                    if (ddx * ddx + ddy * ddy <= mr * mr) g[j * gw + i] = fillCls;
+                    if (ddx * ddx + ddy * ddy <= mr * mr) {
+                        int idx = j * gw + i;
+                        if (masked((i + 0.5f) * CELL, y0 + (j + 0.5f) * CELL)) continue; // maskeli kareler bos kalsin
+                        g[idx] = fillCls;
+                        cellRgb[idx] = fillRgb;
+                    }
                 }
             }
         }
@@ -230,7 +454,11 @@ final class PhotoDetector {
             }
         }
 
-        // 4) ekranin 2/3'unden fazlasini tek renk kapliyorsa: rozet
+        // 4) ayni renkli komsu kareleri alan yap; golgeli koyu alanlari yumusak gecisle bagli acik komsuya kat
+        int nr = labelRegions(total);
+        if (nr > 0 && mergeShades(nr, total)) nr = labelRegions(total);
+
+        // 5) ekranin 2/3'unden fazlasini tek renk kapliyorsa: rozet
         Arrays.fill(cnt, 0);
         for (int k = 0; k < total; k++) cnt[g2[k]]++;
         if (prevBadge > 0 && cnt[prevBadge] >= DOMINANT_KEEP * total) {
@@ -239,35 +467,6 @@ final class PhotoDetector {
             for (int c = 1; c < 64; c++) {
                 if (cnt[c] >= DOMINANT * total) { badge = c; break; }
             }
-        }
-
-        // 5) ayni renkli komsu kareleri alan olarak birlestir (4 komsu)
-        Arrays.fill(lab, -1);
-        int nr = 0;
-        for (int s = 0; s < total; s++) {
-            int c = g2[s];
-            if (c == 0 || lab[s] >= 0) continue;
-            int qh = 0, qt = 0, area = 0, sumX = 0, sumY = 0;
-            queue[qt++] = s;
-            lab[s] = nr;
-            while (qh < qt) {
-                int cur = queue[qh++];
-                int cx = cur % gw, cy = cur / gw;
-                area++;
-                sumX += cx;
-                sumY += cy;
-                if (cx > 0 && lab[cur - 1] < 0 && g2[cur - 1] == c) { lab[cur - 1] = nr; queue[qt++] = cur - 1; }
-                if (cx < gw - 1 && lab[cur + 1] < 0 && g2[cur + 1] == c) { lab[cur + 1] = nr; queue[qt++] = cur + 1; }
-                if (cy > 0 && lab[cur - gw] < 0 && g2[cur - gw] == c) { lab[cur - gw] = nr; queue[qt++] = cur - gw; }
-                if (cy < gh - 1 && lab[cur + gw] < 0 && g2[cur + gw] == c) { lab[cur + gw] = nr; queue[qt++] = cur + gw; }
-            }
-            rArea[nr] = area;
-            rSumX[nr] = sumX;
-            rSumY[nr] = sumY;
-            rCls[nr] = (byte) c;
-            rBestDt[nr] = -1;
-            rBest[nr] = s;
-            nr++;
         }
         if (nr == 0) return out;
 
