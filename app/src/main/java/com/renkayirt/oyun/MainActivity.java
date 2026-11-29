@@ -6,19 +6,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
-import android.graphics.RectF;
-import android.graphics.Shader;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
@@ -30,9 +25,6 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.Collections;
-import java.util.List;
-
 /** Izinleri verir, servisi baslatir, simge ayarlarini gosterir. */
 public class MainActivity extends Activity {
 
@@ -41,7 +33,6 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private TextView status;
     private CheckBox saveBox;
-    private PreviewView preview;
     private LegendView legend;
 
     private int dp(int v) {
@@ -59,9 +50,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Ayar degisince onizleme ve simge listesi yeniden cizilir (tarama yapmaz, sadece cizim). */
+    /** Ayar degisince simge listesi yeniden cizilir (tarama yapmaz, sadece cizim). */
     private void refreshViews() {
-        if (preview != null) preview.invalidate();
         if (legend != null) legend.invalidate();
     }
 
@@ -200,7 +190,7 @@ public class MainActivity extends Activity {
         addRadios(root, new String[]{"Çerçeve (açık simge, siyah kenarlık)", "Koyu plaka (koyu zemine beyaz simge)"},
                 "zemin", 500, 0);
         TextView plateInfo = label(root, "Çerçeve: şimdiki görünüm. Koyu plaka: simge koyu bir zeminin üstüne beyaz yazılır; "
-                + "beyaz ya da siyah zeminde de net okunur. Üstteki önizlemede ikisini de deneyebilirsin.", 13, false);
+                + "beyaz ya da siyah zeminde de net okunur. En alttaki simge listesinde ikisini de görebilirsin.", 13, false);
         plateInfo.setTextColor(0xFFB0B0B0);
 
         label(root, "Mod", 18, true);
@@ -280,28 +270,33 @@ public class MainActivity extends Activity {
         TextView verInfo = label(root, "Sürüm: " + versionText(), 13, false);
         verInfo.setTextColor(0xFFB0B0B0);
 
+        label(root, "Deney: temiz ekran görüntüsü (Android 14 ve üstü)", 18, true);
+        TextView probeInfo = label(root, "Erişilebilirlik servisi, simgelerimizi görmeden uygulamanın kendi "
+                + "penceresinin görüntüsünü alabiliyor mu diye dener. Sol üstte küçük bir önizleme çıkar "
+                + "(dokunursan kapanır), 3 dakika sonra kendi durur. Önizlemede simge yoksa yöntem işe yarıyor "
+                + "demektir. Hiçbir şey kaydedilmez ya da gönderilmez.\n\n"
+                + "Adımlar: 1) Düğmeye bas, açılan listeden RenkAyırt'ı aç. "
+                + "2) \"Kısıtlı ayar\" çıkarsa: Ayarlar → Uygulamalar → RenkAyırt → sağ üst ⋮ → "
+                + "Kısıtlı ayara izin ver (yol telefona göre değişebilir), sonra tekrar aç. "
+                + "3) Buraya dönüp düğmeye tekrar bas, simgeleri açıp Reels'e geç. İş bitince servisi kapat.", 13, false);
+        probeInfo.setTextColor(0xFFB0B0B0);
+        button(root, "Deneyi başlat (erişilebilirlik)", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startProbe();
+            }
+        });
+
         label(root, "Simge listesi", 18, true);
-        TextView legendInfo = label(root, "Siyah ve Gri sadece Fotoğraf modunda kullanılır. "
-                + "Daire içindeki renk, o rengin tipik görünümüdür.", 13, false);
+        TextView legendInfo = label(root, "Renkler ailelere göre gruplu, her ailede açıktan koyuya sıralı. "
+                + "Satırda renk adı, 3 harfli kod ve sayı yazar. "
+                + "Daire içindeki renk, o rengin tipik görünümüdür. "
+                + "Siyah ve Gri sadece Fotoğraf modunda kullanılır.", 13, false);
         legendInfo.setTextColor(0xFFB0B0B0);
         legend = new LegendView(this);
         root.addView(legend);
 
-        // Sayfa: ustte sabit onizleme (kaydirilmaz), altta ayarlar
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(0xFF202124);
-        preview = new PreviewView(this);
-        page.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView previewInfo = new TextView(this);
-        previewInfo.setText("Önizleme: sol yarı siyah, sağ yarı beyaz zemin. Sağ üstteki kutu: ekranın çoğunu kaplayan renk.");
-        previewInfo.setTextSize(11);
-        previewInfo.setTextColor(0xFFB0B0B0);
-        previewInfo.setPadding(dp(12), dp(3), dp(12), dp(3));
-        page.addView(previewInfo);
-        page.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        setContentView(page);
+        setContentView(sv);
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -334,23 +329,51 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Tum renklerin simgesini ve adini listeler. Her satirda rengin tipik gorunumu (daire) ve ustunde simge. */
+    /** Erisilebilirlik denemesi: servis aciksa 3 dakikalik deneyi baslatir, kapaliysa erisilebilirlik ayarlarini acar. */
+    private void startProbe() {
+        if (Build.VERSION.SDK_INT < 34) {
+            Toast.makeText(this, "Bu deney Android 14 ve üstü ister (bu telefon: Android " + Build.VERSION.RELEASE + ")",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (AccessProbeService.restart()) {
+            Toast.makeText(this, "Deney başladı (3 dk). Simgeleri açıp Reels'e geç, sol üstteki önizlemeye bak.",
+                    Toast.LENGTH_LONG).show();
+            moveTaskToBack(true);
+            return;
+        }
+        Toast.makeText(this, "Önce listeden RenkAyırt'ı aç, sonra buraya dönüp düğmeye tekrar bas.",
+                Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (Exception e) {
+            Toast.makeText(this, "Ayarlar açılamadı. Elle aç: Ayarlar → Erişilebilirlik", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /**
+     * Renkleri ailelere gore gruplu listeler (ColorGroups): aile basligi, altinda acıktan koyuya renkler.
+     * Her satirda rengin tipik gorunumu (daire) ve icinde secili stildeki simge; yaninda renk adi, 3 harfli kod ve sayi.
+     */
     static final class LegendView extends View {
         private final Paint shapePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int rowH;
+        private final int headH;
+        private final int[] rows = ColorGroups.rows();
 
         LegendView(Context c) {
             super(c);
             rowH = Math.round(56 * c.getResources().getDisplayMetrics().density);
-            textPaint.setColor(0xFFFFFFFF);
-            textPaint.setTextSize(rowH * 0.32f);
+            headH = Math.round(rowH * 0.7f);
         }
 
         @Override
         protected void onMeasure(int wSpec, int hSpec) {
-            setMeasuredDimension(View.MeasureSpec.getSize(wSpec), rowH * Detector.NCLS);
+            int h = 0;
+            for (int row : rows) h += row < 0 ? headH : rowH;
+            setMeasuredDimension(View.MeasureSpec.getSize(wSpec), h);
         }
 
         @Override
@@ -358,106 +381,39 @@ public class MainActivity extends Activity {
             SharedPreferences pr = getContext().getSharedPreferences("ayar", Context.MODE_PRIVATE);
             int st = pr.getInt("stil", 0);
             boolean plate = pr.getInt("zemin", 0) == 1;
-            for (int k = 1; k <= Detector.NCLS; k++) {
-                float cy = (k - 1) * rowH + rowH / 2f;
+            float y = 0f;
+            for (int row : rows) {
+                if (row < 0) { // aile basligi: acik gri serit, kalin yazi
+                    bgPaint.setStyle(Paint.Style.FILL);
+                    bgPaint.setColor(0xFF3C4043);
+                    c.drawRect(0, y, getWidth(), y + headH, bgPaint);
+                    textPaint.setFakeBoldText(true);
+                    textPaint.setTextSize(rowH * 0.3f);
+                    textPaint.setColor(0xFFFFFFFF);
+                    c.drawText(ColorGroups.title(row), rowH * 0.3f, y + headH / 2f + rowH * 0.1f, textPaint);
+                    textPaint.setFakeBoldText(false);
+                    y += headH;
+                    continue;
+                }
+                float cy = y + rowH / 2f;
                 float cx = rowH * 0.6f;
-                bgPaint.setColor(0xFF000000 | SymbolPainter.REP_COLORS[k]);
+                bgPaint.setStyle(Paint.Style.FILL);
+                bgPaint.setColor(0xFF000000 | SymbolPainter.REP_COLORS[row]);
                 c.drawCircle(cx, cy, rowH * 0.44f, bgPaint);
                 bgPaint.setStyle(Paint.Style.STROKE);
                 bgPaint.setStrokeWidth(rowH * 0.02f);
                 bgPaint.setColor(0xFF7A7A7A);
                 c.drawCircle(cx, cy, rowH * 0.44f, bgPaint); // koyu/siyah daire de secilsin
                 bgPaint.setStyle(Paint.Style.FILL);
-                SymbolPainter.draw(c, k, st, cx, cy, rowH * 0.3f, shapePaint, plate);
-                String detail = SymbolPainter.SHAPE_NAMES[k] + ", " + SymbolPainter.LETTERS[k] + ", " + k
-                        + ", " + SymbolPainter.CODES[k];
+                SymbolPainter.draw(c, row, st, cx, cy, rowH * 0.3f, shapePaint, plate);
                 textPaint.setTextSize(rowH * 0.3f);
                 textPaint.setColor(0xFFFFFFFF);
-                c.drawText(SymbolPainter.NAMES[k], rowH * 1.3f, cy - rowH * 0.04f, textPaint);
-                textPaint.setTextSize(rowH * 0.24f);
+                c.drawText(SymbolPainter.NAMES[row], rowH * 1.3f, cy - rowH * 0.04f, textPaint);
+                textPaint.setTextSize(rowH * 0.26f);
                 textPaint.setColor(0xFFB0B0B0);
-                c.drawText(detail, rowH * 1.3f, cy + rowH * 0.28f, textPaint);
+                c.drawText(SymbolPainter.CODES[row] + ", " + row, rowH * 1.3f, cy + rowH * 0.28f, textPaint);
+                y += rowH;
             }
-        }
-    }
-
-    /**
-     * Ustte sabit duran onizleme: yarisi siyah, yarisi beyaz zeminde golgeli renkli toplar. Simgelerin yeri
-     * Fotograf modunun gercek mantigiyla (PhotoDetector) bir kez bulunur; sonra sadece cizilir, hic tarama yok.
-     * Simge stili, boyutu ve zemini ayarlardan okunur, her degisiklikte yeniden cizilir.
-     */
-    static final class PreviewView extends View {
-        private static final int SW = 360, SH = 140; // yakalama olcegi: gercek ekranin 360 piksellik kucuk hali
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-        private final RectF dst = new RectF();
-        private final float[] rect = new float[4];
-        private final SharedPreferences pr;
-        private Bitmap bmp;
-        private List<Detector.Item> items = Collections.emptyList();
-
-        PreviewView(Context c) {
-            super(c);
-            pr = c.getSharedPreferences("ayar", Context.MODE_PRIVATE);
-            build();
-        }
-
-        private static void ball(Canvas c, Paint p, float cx, float cy, float r, int rgb) {
-            int mid = 0xFF000000 | rgb;
-            int edge = 0xFF000000 | (((rgb >> 16) & 255) * 38 / 100) << 16 | (((rgb >> 8) & 255) * 38 / 100) << 8
-                    | ((rgb & 255) * 38 / 100);
-            p.setShader(new RadialGradient(cx - r * 0.3f, cy - r * 0.3f, r * 1.5f, new int[]{mid, mid, edge},
-                    new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, r, p);
-            p.setShader(null);
-        }
-
-        private void build() {
-            bmp = Bitmap.createBitmap(SW, SH, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(bmp);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(0xFF0A0A0A);
-            c.drawRect(0, 0, SW / 2f, SH, p);
-            p.setColor(0xFFF4F4F4);
-            c.drawRect(SW / 2f, 0, SW, SH, p);
-            // sari, yesil, mavi, kirmizi | turuncu, mor, turkuaz, fusya
-            int[] cls = {Detector.YELLOW, Detector.GREEN, Detector.BLUE, Detector.DKRED,
-                    Detector.ORANGE, Detector.PURPLE, Detector.TEAL, Detector.MAGENTA};
-            float[] xs = {40, 125, 40, 125, 225, 285, 225, 285};
-            float[] ys = {42, 42, 100, 100, 42, 42, 100, 100};
-            for (int i = 0; i < 8; i++) ball(c, p, xs[i], ys[i], 25f, SymbolPainter.REP_COLORS[cls[i]]);
-            int[] px = new int[SW * SH];
-            bmp.getPixels(px, 0, SW, 0, 0, SW, SH);
-            items = new PhotoDetector(SW, SH).detect(px, PhotoDetector.ALL);
-        }
-
-        @Override
-        protected void onMeasure(int wSpec, int hSpec) {
-            int w = View.MeasureSpec.getSize(wSpec);
-            setMeasuredDimension(w, Math.round(w * SH / (float) SW));
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            float sx = getWidth() / (float) SW, sy = getHeight() / (float) SH;
-            dst.set(0, 0, getWidth(), getHeight());
-            c.drawBitmap(bmp, null, dst, bmpPaint);
-            int st = pr.getInt("stil", 0);
-            boolean plate = pr.getInt("zemin", 0) == 1;
-            float sf = pr.getInt("boyut", 100) / 100f;
-            for (Detector.Item it : items) {
-                float r = Detector.symbolRadius(it, sf) * sx;
-                if (r < 6f) continue;
-                SymbolPainter.draw(c, it.cls, st, it.x * sx, it.y * sy, r, paint, plate);
-            }
-            // Kose kutusu (ekranin cogunu kaplayan renk): ornek olarak Kirmizi
-            PhotoDetector.badgeRect(SW, SH, rect);
-            float l = rect[0] * sx, t = rect[1] * sy, rr = rect[2] * sx, bt = rect[3] * sy;
-            float side = rr - l;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xD0101010);
-            c.drawRoundRect(l, t, rr, bt, side * 0.18f, side * 0.18f, paint);
-            SymbolPainter.draw(c, Detector.DKRED, st, (l + rr) / 2f, (t + bt) / 2f, side * 0.3f, paint, plate);
         }
     }
 }
