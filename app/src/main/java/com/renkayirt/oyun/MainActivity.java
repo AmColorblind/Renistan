@@ -191,8 +191,9 @@ public class MainActivity extends Activity {
         });
         root.addView(statBox);
         TextView statInfo = label(root, "ON/OFF düğmesinin yanındaki 5 satır: tarama = bir taramanın süresi, "
-                + "okuma = ekranı okuma süresi, tarama/sn = saniyede kaç tarama, "
-                + "kare/sn = sistemin saniyede verdiği kare, ara = taramalar arası bekleme.", 13, false);
+                + "tarama/sn = saniyede kaç tarama, kare/sn = sistemin saniyede verdiği kare. "
+                + "titreme = bir karonun simgesi silinip kısa sürede geri geldi: D = yerine başka şey göründü, "
+                + "T = bir süre bulunamadı. son = en son olan (harf, yer, neden, kaç tarama yoktu).", 13, false);
         statInfo.setTextColor(0xFFB0B0B0);
 
         label(root, "Simge listesi", 18, true);

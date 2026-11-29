@@ -396,6 +396,16 @@ public final class Detector {
             float fill = a / (float) (bw * bh);
             boolean unit = bw >= 20 && bh >= 22 && bw <= 3.2f * bh && fill >= 0.45f && bw <= 140 && bh <= 140;
             boolean slice = !unit && touchesBottom && bw >= 40 && bw <= 80 && bh >= 8 && fill >= 0.5f;
+            int mx0 = minX[r], my0 = minY[r];
+            if (!unit && !slice && k0 != WHITE && bw >= 28 && bh >= 28 && bw <= 140 && bh <= 140 && fill >= 0.3f) {
+                // Karoya yapisan ince cikinti (serit diregi gibi) sinir kutusunu sisirip karoyu "top" yapiyordu: cikintiyi kirp
+                int[] core = trimCore(r, mx0, my0, bw, bh, a);
+                if (core != null) {
+                    mx0 = core[0]; my0 = core[1]; bw = core[2]; bh = core[3]; a = core[4];
+                    fill = a / (float) (bw * bh);
+                    unit = true;
+                }
+            }
             if (!allowSplit && bh > 3.5f * bw) continue; // ayrilan parca ince uzun serit (kasa duvari): simge yok
             if (allowSplit && k0 == WHITE && !unit && !slice && a >= 200 && (bw > 40 || bh > 40)) {
                 // sekli tutmayan buyuk beyaz parca: sonra ayrica ayrilacak
@@ -414,7 +424,7 @@ public final class Detector {
                 float cw = bw / (float) nCols, ch = bh / (float) nRows;
                 for (int cy = 0; cy < nRows; cy++) {
                     for (int cx = 0; cx < nCols; cx++) {
-                        float rx0 = minX[r] + cx * cw, ry0 = minY[r] + cy * ch;
+                        float rx0 = mx0 + cx * cw, ry0 = my0 + cy * ch;
                         int ix0 = (int) (rx0 + cw * 0.25f), ix1 = (int) (rx0 + cw * 0.75f);
                         int iy0 = (int) (ry0 + ch * 0.25f), iy1 = (int) (ry0 + ch * 0.75f);
                         int cnt = 0, tot = 0;
@@ -438,6 +448,49 @@ public final class Detector {
             ballPeaks(r, k0, bw, bh, balls);
         }
         return deferred;
+    }
+
+    /**
+     * Birim testini gecemeyen bir parcanin ince cikintilarini (satir/sutun sayisi en kalabaligin yarisindan az)
+     * kirpar. Kalan cekirdek dolu bir karo gibiyse {x, y, genislik, yukseklik, alan} dondurur, degilse null.
+     */
+    private int[] trimCore(int r, int x0, int y0, int bw, int bh, int a) {
+        int[] rows = new int[bh];
+        for (int yy = 0; yy < bh; yy++) {
+            int base = (y0 + yy) * w + x0, c = 0;
+            for (int xx = 0; xx < bw; xx++) {
+                int j = base + xx;
+                if (parent[j] >= 0 && find(j) == r) c++;
+            }
+            rows[yy] = c;
+        }
+        int maxRow = 0;
+        for (int v : rows) if (v > maxRow) maxRow = v;
+        int top = 0, bot = bh - 1;
+        while (top < bot && rows[top] * 2 < maxRow) top++;
+        while (bot > top && rows[bot] * 2 < maxRow) bot--;
+        int th = bot - top + 1;
+        if (th < 24) return null;
+        int[] cols = new int[bw];
+        for (int yy = top; yy <= bot; yy++) {
+            int base = (y0 + yy) * w + x0;
+            for (int xx = 0; xx < bw; xx++) {
+                int j = base + xx;
+                if (parent[j] >= 0 && find(j) == r) cols[xx]++;
+            }
+        }
+        int maxCol = 0;
+        for (int v : cols) if (v > maxCol) maxCol = v;
+        int left = 0, right = bw - 1;
+        while (left < right && cols[left] * 2 < maxCol) left++;
+        while (right > left && cols[right] * 2 < maxCol) right--;
+        int tw = right - left + 1;
+        if (tw < 24 || tw > 3.2f * th) return null;
+        int ta = 0;
+        for (int xx = left; xx <= right; xx++) ta += cols[xx];
+        // Cekirdek dolu bir karo olmali (tek bir top ~0.78 doluluk verir, o gecmez) ve parcanin buyuk kismini icermeli
+        if (ta < 0.8f * tw * th || ta < 0.5f * a) return null;
+        return new int[]{x0 + left, y0 + top, tw, th, ta};
     }
 
     private static boolean inZone(List<int[]> zones, float x, float y) {

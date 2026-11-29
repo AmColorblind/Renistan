@@ -88,7 +88,7 @@ public class CaptureService extends Service {
     private int btnSize;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile boolean showStats = true;
-    private volatile String[] statLines = new String[]{"tarama -", "okuma -", "- tarama/sn", "- kare/sn", "ara -"};
+    private volatile String[] statLines = new String[]{"tarama -", "- tarama/sn", "- kare/sn", "titreme D0 T0", "son -"};
     private volatile int btnScrX, btnScrY, btnScrW, btnScrH; // dugmenin ekrandaki yeri
     private int statFrames, statScans, statReadN;
     private long statDetNs, statReadNs, statLastTick;
@@ -329,12 +329,19 @@ public class CaptureService extends Service {
         checkLost();
         if (statScans > 0) lastDet = String.format(java.util.Locale.US, "%.1f", statDetNs / 1e6f / statScans);
         if (statReadN > 0) lastRead = String.format(java.util.Locale.US, "%.1f", statReadNs / 1e6f / statReadN);
+        String last = "-";
+        int lr = stabilizer.lastReason;
+        int lc = stabilizer.lastCls;
+        if (lr >= 0 && lc >= 0 && lc < SymbolPainter.LETTERS.length) {
+            last = SymbolPainter.LETTERS[lc] + " " + Math.round(stabilizer.lastX) + "," + Math.round(stabilizer.lastY)
+                    + " " + (lr == 0 ? "D" : "T") + stabilizer.lastGone;
+        }
         statLines = new String[]{
                 "tarama " + lastDet + " ms",
-                "okuma " + lastRead + " ms",
                 String.format(java.util.Locale.US, "%.1f", statScans * 1000f / el) + " tarama/sn",
                 Math.round(statFrames * 1000f / el) + " kare/sn",
-                "ara " + curGap + " ms"};
+                "titreme D" + stabilizer.flickD + " T" + stabilizer.flickT,
+                "son " + last};
         statFrames = 0;
         statScans = 0;
         statReadN = 0;

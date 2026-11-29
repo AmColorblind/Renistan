@@ -30,8 +30,18 @@ final class Stabilizer {
 
     private final ArrayList<Track> tracks = new ArrayList<Track>();
 
+    // ---- Kayip tanisi (olcum yazisi icin): gorunen kutu izi silinip kisa surede ayni yerde geri gelirse sayilir ----
+    private static final int FLICK_SCANS = 25;
+    private int scanNo;
+    private final ArrayList<float[]> recent = new ArrayList<float[]>(); // {x, y, sinif, tarama no, neden(0=D,1=T), bos tarama sayisi}
+    volatile int flickD, flickT;       // D: yerine baska oge geldi, T: sure doldu (hic bulunamadi)
+    volatile int lastReason = -1;      // son geri gelen kaybin nedeni (-1: henuz yok)
+    volatile int lastCls, lastGone;    // sinifi, kac tarama yoktu
+    volatile float lastX, lastY;
+
     void reset() {
         tracks.clear();
+        recent.clear();
     }
 
     private static float matchRadius(Track t, Detector.Item it) {
@@ -60,11 +70,33 @@ final class Stabilizer {
         t.miss = 0;
     }
 
+    /** Yeni bir kutu izi, yakinda silinmis ayni sinifli bir izin yerinde mi acildi? Oyleyse titreme say. */
+    private void noteReturn(Detector.Item it) {
+        float lim = 0.5f * Math.min(it.w, it.h);
+        for (int k = recent.size() - 1; k >= 0; k--) {
+            float[] r = recent.get(k);
+            if ((int) r[2] != it.cls) continue;
+            if (Math.hypot(it.x - r[0], it.y - r[1]) > lim) continue;
+            if (r[4] == 0) flickD++; else flickT++;
+            lastReason = (int) r[4];
+            lastCls = it.cls;
+            lastX = it.x;
+            lastY = it.y;
+            lastGone = scanNo - ((int) r[3] - (int) r[5]) - 1; // en son goruldugu taramadan bu yana bos gecen tarama
+            recent.remove(k);
+            return;
+        }
+    }
+
     List<Detector.Item> update(List<Detector.Item> items) {
         int nt = tracks.size();
         int ni = items.size();
         boolean[] used = new boolean[nt];
         boolean[] done = new boolean[ni];
+        scanNo++;
+        for (int k = recent.size() - 1; k >= 0; k--) {
+            if (scanNo - (int) recent.get(k)[3] > FLICK_SCANS) recent.remove(k);
+        }
 
         // 1) ayni sinif, yakin konum
         for (int i = 0; i < ni; i++) {
@@ -120,6 +152,7 @@ final class Stabilizer {
             t.x = it.x; t.y = it.y; t.w = it.w; t.h = it.h; t.cls = it.cls; t.ball = it.ball;
             t.hits = 1;
             tracks.add(t);
+            if (!it.ball) noteReturn(it);
         }
 
         // 4) eslesmeyen eski izler: kayip say, yerine baska oge geldiyse hemen sil
@@ -135,7 +168,12 @@ final class Stabilizer {
         }
         for (int k = tracks.size() - 1; k >= 0; k--) {
             Track t = tracks.get(k);
-            if (t.dead || t.miss > (t.ball ? MISS_MAX_BALL : MISS_MAX)) tracks.remove(k);
+            if (t.dead || t.miss > (t.ball ? MISS_MAX_BALL : MISS_MAX)) {
+                if (!t.ball && t.hits >= CONFIRM) {
+                    recent.add(new float[]{t.x, t.y, t.cls, scanNo, t.dead ? 0 : 1, t.miss});
+                }
+                tracks.remove(k);
+            }
         }
 
         List<Detector.Item> out = new ArrayList<Detector.Item>();
