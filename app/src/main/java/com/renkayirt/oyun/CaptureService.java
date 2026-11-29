@@ -63,6 +63,10 @@ public class CaptureService extends Service {
     private FloatButton button;
     private WindowManager.LayoutParams buttonParams;
     private Detector detector;
+    private PhotoDetector photoDetector; // Fotograf / karmasik ekran modu
+    private boolean lastPhoto;           // onceki taramanin modu (mod degisince eski simgeler silinir)
+    private int pendTries;               // ekran sabitken onay bekleyen simgeler icin yapilan ek tarama sayisi
+    private int lastBadge;
     private SharedPreferences prefs;
     private int capW;
     private int capH;
@@ -184,6 +188,7 @@ public class CaptureService extends Service {
             pixels = new int[capW * capH];
             rowBuf = new int[capW];
             detector = new Detector(capW, capH);
+            photoDetector = new PhotoDetector(capW, capH);
 
             addOverlay();
             addButton();
@@ -555,6 +560,8 @@ public class CaptureService extends Service {
             saveMode = prefs.getBoolean("tasarruf", SAVE_DEFAULT);
             int speed = prefs.getInt("hiz", 1);
             long gap = speed == 0 ? 250 : (speed == 1 ? 165 : 100);
+            boolean photo = prefs.getInt("mod", 0) == 1;
+            if (photo) gap *= 3; // fotograf / karmasik ekran: ekran az degisir, 3 kat seyrek tara
             long now = SystemClock.uptimeMillis();
             if (now >= nextHeatCheck) {
                 nextHeatCheck = now + 5000;
@@ -567,6 +574,20 @@ public class CaptureService extends Service {
             if (now - lastProc < gap) return true;
             lastProc = now;
             if (!symbolsOn) return true;
+            if (photo != lastPhoto) {
+                // mod degisti: eski simgeleri, izleri ve ekran ozetini sil
+                lastPhoto = photo;
+                hasHash = false;
+                emptyStreak = 0;
+                pendTries = 0;
+                lastBadge = 0;
+                lastStyle = -1;
+                lastItems = Collections.emptyList();
+                discsA = new float[0];
+                discsB = new float[0];
+                stabilizer.reset();
+                overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
+            }
             long t0 = now;
 
             Image.Plane plane = img.getPlanes()[0];
@@ -584,7 +605,8 @@ public class CaptureService extends Service {
                 by1 = Math.min(capH, (int) Math.ceil((btnScrY + btnScrH) * (float) capH / realH) + 1);
             }
             long tr0 = System.nanoTime();
-            for (int y = detector.firstRow(); y < capH; y++) {
+            int firstRow = photo ? photoDetector.firstRow() : detector.firstRow();
+            for (int y = firstRow; y < capH; y++) {
                 ib.position(y * rowInts);
                 ib.get(rowBuf, 0, capW);
                 int o = y * capW;
@@ -598,7 +620,14 @@ public class CaptureService extends Service {
             }
             statReadNs += System.nanoTime() - tr0;
             statReadN++;
-            if (hasHash && hash == lastHash) return true; // ekran ayni, bos yere tarama yapma
+            if (hasHash && hash == lastHash) {
+                // ekran ayni, bos yere tarama yapma. Tek istisna: fotograf modunda onay bekleyen
+                // simge varsa (yeni simge 2 taramada onaylanir) en cok 3 kez daha tara
+                if (!(photo && pendTries < 3 && stabilizer.hasPending())) return true;
+                pendTries++;
+            } else {
+                pendTries = 0;
+            }
             lastHash = hash;
             hasHash = true;
 
@@ -611,10 +640,17 @@ public class CaptureService extends Service {
                 resetStab = false;
                 stabilizer.reset();
             }
-            detector.setSymbolDiscs(all, all.length / 4);
-
             long td0 = System.nanoTime();
-            List<Detector.Item> raw = detector.detect(pixels);
+            List<Detector.Item> raw;
+            int bdg = 0;
+            if (photo) {
+                photoDetector.setSymbolDiscs(all, all.length / 4);
+                raw = photoDetector.detect(pixels, prefs.getInt("yogun", PhotoDetector.MID));
+                bdg = photoDetector.badge();
+            } else {
+                detector.setSymbolDiscs(all, all.length / 4);
+                raw = detector.detect(pixels);
+            }
             if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;
             List<Detector.Item> items = stabilizer.update(raw); // taramadan taramaya titremeyi yumusat
             statDetNs += System.nanoTime() - td0;
@@ -636,8 +672,9 @@ public class CaptureService extends Service {
             }
             discsB = discsA;
             discsA = nd;
-            boolean changed = style != lastStyle || sf != lastSf || !sameItems(items, lastItems);
-            if (symbolsOn && changed) overlay.update(items, capW, capH, style, sf);
+            boolean changed = style != lastStyle || sf != lastSf || bdg != lastBadge || !sameItems(items, lastItems);
+            if (symbolsOn && changed) overlay.update(items, capW, capH, style, sf, bdg);
+            lastBadge = bdg;
             lastStyle = style;
             lastSf = sf;
             lastItems = items;

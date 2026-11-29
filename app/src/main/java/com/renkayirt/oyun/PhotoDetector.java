@@ -1,0 +1,370 @@
+package com.renkayirt.oyun;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Fotograf ve karmasik ekranlar icin seyrek, az simgeli tarama. Android'e bagimli degildir.
+ * Ekrani CELL x CELL piksellik karelere boler, her karenin rengini adlandirir (Detector.nameOf),
+ * ayni renkli komsu kareleri alan olarak birlestirir ve her buyuk alanin en ic noktasina bir simge koyar.
+ * Beyaz, gri, siyah ve koyu renklere simge konmaz. Ekranin 2/3'unden fazlasini tek renk kaplarsa
+ * o renge simge konmaz; renk kosedeki rozetle bildirilir (badge()).
+ * Yogunluk: FEW = en buyuk alanlarin 8'de biri, MID = yarisi, ALL = hepsi.
+ */
+final class PhotoDetector {
+
+    static final int FEW = 0, MID = 1, ALL = 2;
+
+    private static final int CELL = 4;                      // kare boyu (kucuk olcekte piksel)
+    private static final float DOMINANT = 2f / 3f;          // bu orandan fazlasini kaplayan renk rozetle gosterilir
+    private static final float DOMINANT_KEEP = 0.6f;        // rozet bir kez cikinca bu oranin altina inene kadar kalir (titremesin)
+    private static final float SKIP_TOP = 0.045f;           // durum cubugu
+    private static final float SKIP_BOTTOM = 0.045f;        // gezinme cubugu
+    private static final float MIN_INSCRIBED = 5f;          // simge konacak alanin en az ic yaricapi (piksel)
+    private static final float SYM_MIN = 7f, SYM_MAX = 15f; // simge yaricapi siniri (piksel)
+    private static final int MAX_FEW = 12, MAX_MID = 40, MAX_ALL = 120; // ekranda en fazla kac simge
+    // her karenin icinde bakilan 4 nokta (dagilik)
+    private static final int[] SX = {0, 3, 1, 2};
+    private static final int[] SY = {1, 0, 3, 2};
+
+    private final int w, h;
+    private final int y0;                                   // taranan ilk piksel satiri
+    private final int gw, gh;                               // izgara boyutu (kare sayisi)
+    private final byte[] g, g2;                             // kare siniflari: ham ve yumusatilmis
+    private final int[] lab;                                // alan numarasi (-1: yok)
+    private final int[] dt;                                 // en yakin kenara uzaklik (3-4 agirlikli, 1 kare = 3)
+    private final int[] queue;
+    private final int[] rArea, rBest, rBestDt, rSumX, rSumY;
+    private final byte[] rCls;
+    private final int[] cnt = new int[64];
+    private final float[] rect = new float[4];
+    private float[] discs = new float[0];
+    private int nDisc = 0;
+    private int badge = 0;
+
+    PhotoDetector(int w, int h) {
+        this.w = w;
+        this.h = h;
+        y0 = (int) (SKIP_TOP * h);
+        int y1 = h - (int) (SKIP_BOTTOM * h);
+        gw = Math.max(1, w / CELL);
+        gh = Math.max(1, (y1 - y0) / CELL);
+        int n = gw * gh;
+        g = new byte[n];
+        g2 = new byte[n];
+        lab = new int[n];
+        dt = new int[n];
+        queue = new int[n];
+        rArea = new int[n];
+        rBest = new int[n];
+        rBestDt = new int[n];
+        rSumX = new int[n];
+        rSumY = new int[n];
+        rCls = new byte[n];
+    }
+
+    /** Taranan ilk satir. Bunun ustundeki pikseller (durum cubugu) okunmaz. */
+    int firstRow() { return y0; }
+
+    /** Ekranda cizili sembol dairelerini (x, y, sembol yaricapi, doldurma yaricapi; kucuk olcekte) bildirir. */
+    void setSymbolDiscs(float[] d, int n) {
+        discs = d;
+        nDisc = n;
+    }
+
+    /** Son taramada ekranin 2/3'unden fazlasini kaplayan renk (0 = yok). */
+    int badge() { return badge; }
+
+    /** Kose rozetinin yeri (kucuk olcekte): sag ust, durum cubugunun hemen alti. out = {sol, ust, sag, alt}. */
+    static void badgeRect(int w, int h, float[] out) {
+        float size = w * 0.12f;
+        float margin = w * 0.02f;
+        out[2] = w - margin;
+        out[0] = out[2] - size;
+        out[1] = h * SKIP_TOP + margin;
+        out[3] = out[1] + size;
+    }
+
+    private static int nameOf(int rgb) {
+        int c = Detector.nameOf(rgb);
+        if (c == Detector.WHITE) return 0; // beyaz fotografta arka plan gibi: simge konmaz
+        return c != 0 ? c : soft(rgb);
+    }
+
+    /**
+     * Oyunun esikleri soluk ve koyu renkleri adsiz birakir. Fotografta bunlari da ton ailesine gore adlandir.
+     * Gri, beyaz ve siyah (doygunluk < 0.18 veya parlaklik < 0.2) yine adsiz kalir.
+     */
+    private static int soft(int rgb) {
+        int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        float v = mx / 255f;
+        if (v < 0.2f || mx == mn) return 0;
+        float s = (mx - mn) / (float) mx;
+        if (s < 0.18f) return 0;
+        float d = mx - mn, hue;
+        if (mx == r) hue = 60f * ((g - b) / d);
+        else if (mx == g) hue = 60f * ((b - r) / d + 2f);
+        else hue = 60f * ((r - g) / d + 4f);
+        if (hue < 0f) hue += 360f;
+        if (hue < 10f || hue >= 340f) return v < 0.55f ? Detector.DKRED : (s < 0.45f ? Detector.ROSE : Detector.SALMON);
+        if (hue < 45f) return s >= 0.55f ? (v < 0.6f ? Detector.BROWN : Detector.ORANGE) : (v < 0.55f ? Detector.BROWN : Detector.BEIGE);
+        if (hue < 70f) return v < 0.6f ? Detector.OLIVE : (s < 0.5f ? Detector.CREAM : Detector.YELLOW);
+        if (hue < 100f) return v < 0.6f ? Detector.OLIVE : (s < 0.45f ? Detector.CREAM : Detector.LIME);
+        if (hue < 160f) return v < 0.62f ? Detector.DKGREEN : (s < 0.4f ? Detector.MINT : Detector.GREEN);
+        if (hue < 200f) return v < 0.62f ? Detector.DKTEAL : (s < 0.4f ? Detector.CYAN : Detector.TEAL);
+        if (hue < 222f) return v < 0.55f ? Detector.NAVY : (s < 0.5f ? Detector.CYAN : Detector.BLUE);
+        if (hue < 250f) return v < 0.55f ? Detector.NAVY : (s < 0.5f ? Detector.PERI : Detector.BLUE);
+        if (hue < 283f) return v < 0.55f ? Detector.DKPURPLE : (s < 0.45f ? Detector.LAVENDER : Detector.PURPLE);
+        return v < 0.55f ? Detector.DKMAGENTA : (s < 0.45f ? Detector.MAUVE : Detector.MAGENTA);
+    }
+
+    /** Karenin 4 noktasinin cogunlugu (esitlikte ilk gorulen). */
+    private int vote(int[] px, int x0, int yTop) {
+        int a = nameOf(px[(yTop + SY[0]) * w + x0 + SX[0]]);
+        int b = nameOf(px[(yTop + SY[1]) * w + x0 + SX[1]]);
+        int c = nameOf(px[(yTop + SY[2]) * w + x0 + SX[2]]);
+        int d = nameOf(px[(yTop + SY[3]) * w + x0 + SX[3]]);
+        int na = 1 + (b == a ? 1 : 0) + (c == a ? 1 : 0) + (d == a ? 1 : 0);
+        int nb = b == a ? 0 : 1 + (c == b ? 1 : 0) + (d == b ? 1 : 0);
+        int nc = (c == a || c == b) ? 0 : 1 + (d == c ? 1 : 0);
+        int nd = (d == a || d == b || d == c) ? 0 : 1;
+        int best = a, bn = na;
+        if (nb > bn) { best = b; bn = nb; }
+        if (nc > bn) { best = c; bn = nc; }
+        if (nd > bn) { best = d; }
+        return best;
+    }
+
+    /** px: kucultulmus ekran goruntusu (ARGB, w x h). density: FEW / MID / ALL. */
+    List<Detector.Item> detect(int[] px, int density) {
+        List<Detector.Item> out = new ArrayList<Detector.Item>();
+        final int prevBadge = badge;
+        badge = 0;
+        badgeRect(w, h, rect);
+        final int total = gw * gh;
+
+        // 1) her karenin rengi (rozetin altindaki kareler okunmaz)
+        for (int j = 0; j < gh; j++) {
+            int top = y0 + j * CELL;
+            for (int i = 0; i < gw; i++) {
+                int cx = i * CELL + CELL / 2, cy = top + CELL / 2;
+                if (cx >= rect[0] && cx < rect[2] && cy >= rect[1] && cy < rect[3]) {
+                    g[j * gw + i] = 0;
+                } else {
+                    g[j * gw + i] = (byte) vote(px, i * CELL, top);
+                }
+            }
+        }
+
+        // 2) kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
+        for (int di = 0; di < nDisc; di++) {
+            float cx = discs[di * 4], cy = discs[di * 4 + 1], dr = discs[di * 4 + 2];
+            Arrays.fill(cnt, 0);
+            int inb = 0;
+            for (int a = 0; a < 16; a++) {
+                double ang = a * Math.PI / 8.0;
+                int sx = Math.round(cx + (float) Math.cos(ang) * dr * 1.5f);
+                int sy = Math.round(cy + (float) Math.sin(ang) * dr * 1.5f);
+                if (sx < 0 || sy < y0) continue;
+                int ci = sx / CELL, cj = (sy - y0) / CELL;
+                if (ci >= gw || cj >= gh) continue;
+                inb++;
+                cnt[g[cj * gw + ci]]++;
+            }
+            int best = 0, bc = 0;
+            for (int k = 1; k < 64; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
+            byte fillCls = (inb > 0 && bc * 2 >= inb) ? (byte) best : 0;
+            float mr = Math.max(dr * 1.3f, discs[di * 4 + 3]);
+            int i0 = Math.max(0, (int) ((cx - mr) / CELL)), i1 = Math.min(gw - 1, (int) ((cx + mr) / CELL));
+            int j0 = Math.max(0, (int) ((cy - mr - y0) / CELL)), j1 = Math.min(gh - 1, (int) ((cy + mr - y0) / CELL));
+            for (int j = j0; j <= j1; j++) {
+                for (int i = i0; i <= i1; i++) {
+                    float ddx = (i + 0.5f) * CELL - cx, ddy = y0 + (j + 0.5f) * CELL - cy;
+                    if (ddx * ddx + ddy * ddy <= mr * mr) g[j * gw + i] = fillCls;
+                }
+            }
+        }
+
+        // 3) tek tuk lekeleri sil: 3x3 komsulukta yarindan fazlasi baska siniftaysa o sinifa gec
+        Arrays.fill(cnt, 0);
+        for (int j = 0; j < gh; j++) {
+            for (int i = 0; i < gw; i++) {
+                int idx = j * gw + i;
+                int me = g[idx];
+                int n = 0;
+                for (int dj = -1; dj <= 1; dj++) {
+                    int jj = j + dj;
+                    if (jj < 0 || jj >= gh) continue;
+                    for (int di = -1; di <= 1; di++) {
+                        int ii = i + di;
+                        if (ii < 0 || ii >= gw) continue;
+                        cnt[g[jj * gw + ii]]++;
+                        n++;
+                    }
+                }
+                int bestC = me, bestN = cnt[me];
+                for (int dj = -1; dj <= 1; dj++) {
+                    int jj = j + dj;
+                    if (jj < 0 || jj >= gh) continue;
+                    for (int di = -1; di <= 1; di++) {
+                        int ii = i + di;
+                        if (ii < 0 || ii >= gw) continue;
+                        int c = g[jj * gw + ii];
+                        if (cnt[c] > bestN) { bestN = cnt[c]; bestC = c; }
+                    }
+                }
+                g2[idx] = (bestC != me && bestN * 2 > n) ? (byte) bestC : (byte) me;
+                for (int dj = -1; dj <= 1; dj++) {
+                    int jj = j + dj;
+                    if (jj < 0 || jj >= gh) continue;
+                    for (int di = -1; di <= 1; di++) {
+                        int ii = i + di;
+                        if (ii < 0 || ii >= gw) continue;
+                        cnt[g[jj * gw + ii]] = 0;
+                    }
+                }
+            }
+        }
+
+        // 4) ekranin 2/3'unden fazlasini tek renk kapliyorsa: rozet
+        Arrays.fill(cnt, 0);
+        for (int k = 0; k < total; k++) cnt[g2[k]]++;
+        if (prevBadge > 0 && cnt[prevBadge] >= DOMINANT_KEEP * total) {
+            badge = prevBadge;
+        } else {
+            for (int c = 1; c < 64; c++) {
+                if (cnt[c] >= DOMINANT * total) { badge = c; break; }
+            }
+        }
+
+        // 5) ayni renkli komsu kareleri alan olarak birlestir (4 komsu)
+        Arrays.fill(lab, -1);
+        int nr = 0;
+        for (int s = 0; s < total; s++) {
+            int c = g2[s];
+            if (c == 0 || lab[s] >= 0) continue;
+            int qh = 0, qt = 0, area = 0, sumX = 0, sumY = 0;
+            queue[qt++] = s;
+            lab[s] = nr;
+            while (qh < qt) {
+                int cur = queue[qh++];
+                int cx = cur % gw, cy = cur / gw;
+                area++;
+                sumX += cx;
+                sumY += cy;
+                if (cx > 0 && lab[cur - 1] < 0 && g2[cur - 1] == c) { lab[cur - 1] = nr; queue[qt++] = cur - 1; }
+                if (cx < gw - 1 && lab[cur + 1] < 0 && g2[cur + 1] == c) { lab[cur + 1] = nr; queue[qt++] = cur + 1; }
+                if (cy > 0 && lab[cur - gw] < 0 && g2[cur - gw] == c) { lab[cur - gw] = nr; queue[qt++] = cur - gw; }
+                if (cy < gh - 1 && lab[cur + gw] < 0 && g2[cur + gw] == c) { lab[cur + gw] = nr; queue[qt++] = cur + gw; }
+            }
+            rArea[nr] = area;
+            rSumX[nr] = sumX;
+            rSumY[nr] = sumY;
+            rCls[nr] = (byte) c;
+            rBestDt[nr] = -1;
+            rBest[nr] = s;
+            nr++;
+        }
+        if (nr == 0) return out;
+
+        // 6) kenara uzaklik (3-4 agirlikli): alanin en ic noktasi simgenin yeri olur
+        final int INF = 1 << 28;
+        for (int k = 0; k < total; k++) {
+            int c = g2[k];
+            if (c == 0) { dt[k] = 0; continue; }
+            int x = k % gw, y = k / gw;
+            boolean border = x == 0 || y == 0 || x == gw - 1 || y == gh - 1
+                    || g2[k - 1] != c || g2[k + 1] != c || g2[k - gw] != c || g2[k + gw] != c;
+            dt[k] = border ? 3 : INF;
+        }
+        for (int y = 0; y < gh; y++) {
+            for (int x = 0; x < gw; x++) {
+                int k = y * gw + x;
+                if (g2[k] == 0) continue;
+                int d = dt[k];
+                if (x > 0) d = Math.min(d, dt[k - 1] + 3);
+                if (y > 0) {
+                    d = Math.min(d, dt[k - gw] + 3);
+                    if (x > 0) d = Math.min(d, dt[k - gw - 1] + 4);
+                    if (x < gw - 1) d = Math.min(d, dt[k - gw + 1] + 4);
+                }
+                dt[k] = d;
+            }
+        }
+        for (int y = gh - 1; y >= 0; y--) {
+            for (int x = gw - 1; x >= 0; x--) {
+                int k = y * gw + x;
+                if (g2[k] == 0) continue;
+                int d = dt[k];
+                if (x < gw - 1) d = Math.min(d, dt[k + 1] + 3);
+                if (y < gh - 1) {
+                    d = Math.min(d, dt[k + gw] + 3);
+                    if (x < gw - 1) d = Math.min(d, dt[k + gw + 1] + 4);
+                    if (x > 0) d = Math.min(d, dt[k + gw - 1] + 4);
+                }
+                dt[k] = d;
+            }
+        }
+        for (int k = 0; k < total; k++) {
+            if (g2[k] == 0) continue;
+            int r = lab[k];
+            if (dt[k] > rBestDt[r]) rBestDt[r] = dt[k];
+        }
+        // en ic bolge duz bir seritse (ince uzun alan) simge ortada dursun: en ic bolgenin merkeze en yakin karesi
+        float[] bestD2 = new float[nr];
+        Arrays.fill(bestD2, Float.MAX_VALUE);
+        for (int k = 0; k < total; k++) {
+            if (g2[k] == 0) continue;
+            int r = lab[k];
+            if (dt[k] < rBestDt[r] - 1) continue;
+            float mx = (float) rSumX[r] / rArea[r], my = (float) rSumY[r] / rArea[r];
+            float dx = k % gw - mx, dy = k / gw - my;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < bestD2[r]) { bestD2[r] = d2; rBest[r] = k; }
+        }
+
+        // 7) aday alanlar: yeterince genis olanlar, buyukten kucuge
+        List<Integer> cand = new ArrayList<Integer>();
+        for (int r = 0; r < nr; r++) {
+            if (rCls[r] == badge) continue;
+            float ins = (rBestDt[r] / 3f - 0.5f) * CELL;
+            if (ins >= MIN_INSCRIBED) cand.add(r);
+        }
+        Collections.sort(cand, new Comparator<Integer>() {
+            public int compare(Integer a, Integer b) {
+                int d = Integer.compare(rArea[b], rArea[a]);
+                return d != 0 ? d : Integer.compare(a, b);
+            }
+        });
+
+        // 8) birbirine binen simgeleri ele (buyuk alan kazanir)
+        List<float[]> acc = new ArrayList<float[]>(); // {x, y, simge yaricapi, sinif}
+        for (int r : cand) {
+            int k = rBest[r];
+            float ins = (rBestDt[r] / 3f - 0.5f) * CELL;
+            float rs = Math.max(SYM_MIN, Math.min(SYM_MAX, 0.62f * ins));
+            float x = (k % gw + 0.5f) * CELL, y = y0 + (k / gw + 0.5f) * CELL;
+            boolean ok = true;
+            for (float[] a : acc) {
+                float d = (float) Math.hypot(x - a[0], y - a[1]);
+                if (d < 1.1f * (rs + a[2])) { ok = false; break; }
+            }
+            if (ok) acc.add(new float[]{x, y, rs, rCls[r]});
+        }
+
+        // 9) yogunluk: en buyuk alanlardan baslayarak hepsi / yarisi / 8'de biri
+        int n = acc.size();
+        int keep = density == ALL ? Math.min(n, MAX_ALL)
+                : (density == MID ? Math.min((n + 1) / 2, MAX_MID) : Math.min((n + 7) / 8, MAX_FEW));
+        for (int i = 0; i < keep && i < n; i++) {
+            float[] a = acc.get(i);
+            float diam = a[2] / 0.275f; // Detector.symbolRadius = en kucuk kenar x 0.5 x 0.55
+            out.add(new Detector.Item(a[0], a[1], diam, diam, (int) a[3], false));
+        }
+        return out;
+    }
+}

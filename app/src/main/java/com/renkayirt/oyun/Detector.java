@@ -109,6 +109,12 @@ public final class Detector {
         return (cc & 0xFF) | (a << 8) | (sf << 16);
     }
 
+    /** Tek bir rengin (RGB) adi: 1..NCLS arasi sinif, 0 = adsiz (gri, siyah, koyu, soluk). Fotograf modu kullanir. */
+    static int nameOf(int rgb) {
+        int c = classifyPixel(rgb & 0xFFFFFF) & 0xFF;
+        return c == AZURE_PART ? CYAN : c;
+    }
+
     /**
      * Ince renk ayrimi: eski (kaba) sinifi daha ayrintili siniflara boler.
      * Kaba sinif 0 ise soluk/koyu/ozel tonlari arar. Sonuc kaba sinifla ayni olabilir.

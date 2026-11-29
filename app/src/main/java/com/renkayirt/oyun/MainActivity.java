@@ -60,6 +60,27 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Tek secimli liste: kayitli deger SharedPreferences'ta key ile durur, dugme kimlikleri base + sira. */
+    private void addRadios(LinearLayout parent, String[] names, final String key, final int base, int def) {
+        RadioGroup g = new RadioGroup(this);
+        int cur = prefs.getInt(key, def);
+        for (int i = 0; i < names.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setText(names[i]);
+            rb.setTextColor(0xFFFFFFFF);
+            rb.setId(base + i);
+            g.addView(rb);
+            if (i == cur) rb.setChecked(true);
+        }
+        g.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup group, int id) {
+                prefs.edit().putInt(key, id - base).apply();
+            }
+        });
+        parent.addView(g);
+    }
+
     private Button button(LinearLayout parent, String s, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s);
@@ -81,7 +102,7 @@ public class MainActivity extends Activity {
         sv.addView(root);
 
         label(root, "RenkAyırt Oyun", 26, true);
-        label(root, "Oyundaki renklerin üstüne küçük şekil, harf, sayı veya 3 harfli renk kısaltması koyar. "
+        label(root, "Ekrandaki renklerin üstüne küçük şekil, harf, sayı veya 3 harfli renk kısaltması koyar. "
                 + "Önce 1. adımı yap, sonra 2. adımla başlat, sonra oyuna geç. "
                 + "Ekranda çıkan yuvarlak ON/OFF düğmesine dokunarak simgeleri açıp kapatırsın. "
                 + "Düğmeyi basılı tutarsan bu ekran açılır, sürüklersen yerini değiştirirsin.", 15, false);
@@ -155,6 +176,24 @@ public class MainActivity extends Activity {
         });
         root.addView(size);
 
+        label(root, "Mod", 18, true);
+        addRadios(root, new String[]{"Basit (oyun, düğme, sade ekran)",
+                "Fotoğraf / karmaşık ekran (fotoğraf, video, galeri)"}, "mod", 300, 0);
+        TextView modeInfo = label(root, "Basit: şimdiki gibi, sık tarar. "
+                + "Fotoğraf: büyük renk alanlarının ortasına simge koyar, 3 kat seyrek tarar, telefon daha az yorulur. "
+                + "Beyaz, gri ve siyah yerlere simge konmaz. "
+                + "Ekranın 2/3'ünden fazlasını tek renk kaplarsa o renk sağ üst köşedeki kutuda gösterilir.", 13, false);
+        modeInfo.setTextColor(0xFFB0B0B0);
+
+        label(root, "Simge yoğunluğu (sadece Fotoğraf modunda)", 18, true);
+        addRadios(root, new String[]{"Az (en büyük alanların 8'de biri)", "Orta (yarısı)",
+                "Çok (hepsi) - ısınabilir, takılabilir"}, "yogun", 400, 1);
+        TextView denseInfo = label(root, "Simgeler en büyük renk alanından başlayarak konur. "
+                + "Ekranda en fazla: Az 12, Orta 40, Çok 120 simge. "
+                + "Çok: ekran simgeyle dolar, telefonu daha çok yorar; ısınma ya da takılma olabilir. "
+                + "Isınırsa Az veya Orta'ya dön.", 13, false);
+        denseInfo.setTextColor(0xFFB0B0B0);
+
         label(root, "Yenileme hızı", 18, true);
         RadioGroup speeds = new RadioGroup(this);
         String[] speedNames = {"Yavaş (serin, 4/sn)", "Orta (6/sn)", "Hızlı (10/sn, ısıtır)"};
@@ -174,6 +213,8 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(speeds);
+        TextView speedInfo = label(root, "Fotoğraf modunda tarama bunun 3 kat seyreğidir.", 13, false);
+        speedInfo.setTextColor(0xFFB0B0B0);
 
         saveBox = new CheckBox(this);
         saveBox.setText("Güç tasarrufu modu (deneysel)");

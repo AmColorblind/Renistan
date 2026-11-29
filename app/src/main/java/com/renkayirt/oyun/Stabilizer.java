@@ -44,6 +44,15 @@ final class Stabilizer {
         recent.clear();
     }
 
+    /** Henuz onaylanmamis iz var mi (yeni oge ya da sinif degisikligi bir tarama daha bekliyor)? */
+    boolean hasPending() {
+        for (int k = 0; k < tracks.size(); k++) {
+            Track t = tracks.get(k);
+            if (t.hits < CONFIRM || t.pendN > 0) return true;
+        }
+        return false;
+    }
+
     private static float matchRadius(Track t, Detector.Item it) {
         if (t.ball) return Math.max(9f, 1.0f * (t.w + it.w));
         return Math.max(4f, 0.35f * Math.min(t.w, t.h));
