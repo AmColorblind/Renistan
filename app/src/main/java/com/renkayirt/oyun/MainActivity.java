@@ -38,6 +38,17 @@ public class MainActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    /** Derleme tarihi ve commit kodu (app/build.gradle'dan gelir). Hangi APK'nin kurulu oldugunu gostermek icin. */
+    @SuppressWarnings("deprecation")
+    private String versionText() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return v == null ? "-" : v;
+        } catch (Exception e) {
+            return "-";
+        }
+    }
+
     private TextView label(LinearLayout parent, String s, int sp, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s);
@@ -167,7 +178,7 @@ public class MainActivity extends Activity {
         saveBox = new CheckBox(this);
         saveBox.setText("Güç tasarrufu modu (deneysel)");
         saveBox.setTextColor(0xFFFFFFFF);
-        saveBox.setChecked(prefs.getBoolean("tasarruf", false));
+        saveBox.setChecked(prefs.getBoolean("tasarruf", CaptureService.SAVE_DEFAULT));
         saveBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton b, boolean on) {
@@ -191,10 +202,14 @@ public class MainActivity extends Activity {
         });
         root.addView(statBox);
         TextView statInfo = label(root, "ON/OFF düğmesinin yanındaki 5 satır: tarama = bir taramanın süresi, "
-                + "tarama/sn = saniyede kaç tarama, kare/sn = sistemin saniyede verdiği kare. "
+                + "tarama/sn = saniyede kaç tarama, kare/sn = sistemin saniyede verdiği kare "
+                + "(yanındaki sayı pil sıcaklığı, derece). "
                 + "titreme = bir karonun simgesi silinip kısa sürede geri geldi: D = yerine başka şey göründü, "
                 + "T = bir süre bulunamadı. son = en son olan (harf, yer, neden, kaç tarama yoktu).", 13, false);
         statInfo.setTextColor(0xFFB0B0B0);
+
+        TextView verInfo = label(root, "Sürüm: " + versionText(), 13, false);
+        verInfo.setTextColor(0xFFB0B0B0);
 
         label(root, "Simge listesi", 18, true);
         root.addView(new LegendView(this));
@@ -213,7 +228,7 @@ public class MainActivity extends Activity {
         status.setText(Settings.canDrawOverlays(this)
                 ? "Üstte gösterme izni: VAR"
                 : "Üstte gösterme izni: YOK (1. adımı yap)");
-        if (saveBox != null) saveBox.setChecked(prefs.getBoolean("tasarruf", false)); // servis kapatmis olabilir
+        if (saveBox != null) saveBox.setChecked(prefs.getBoolean("tasarruf", CaptureService.SAVE_DEFAULT)); // servis kapatmis olabilir
     }
 
     @Override

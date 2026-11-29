@@ -2,6 +2,13 @@ plugins {
     id 'com.android.application'
 }
 
+// Ayarlar ekraninda "Surum" olarak gorunur: derleme tarihi (KKTC saati) ve GitHub'da commit kodu.
+def buildStamp() {
+    def t = new Date().format('dd.MM HH:mm', TimeZone.getTimeZone('Asia/Nicosia'))
+    def sha = System.getenv('GITHUB_SHA')
+    return sha ? (t + ' ' + sha.take(7)) : (t + ' yerel')
+}
+
 android {
     namespace 'com.renkayirt.oyun'
     compileSdk 34
@@ -11,7 +18,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode 1
-        versionName '1.0'
+        versionName buildStamp()
     }
 
     buildTypes {

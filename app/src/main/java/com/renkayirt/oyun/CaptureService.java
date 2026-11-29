@@ -48,6 +48,10 @@ public class CaptureService extends Service {
     static final String ACTION_STOP = "com.renkayirt.oyun.STOP";
     private static final String CHANNEL = "renkayirt";
     private static final int CAP_W = 360;
+    // Guc tasarrufu modu varsayilan olarak acik (calismayan telefonda kendini kapatir)
+    static final boolean SAVE_DEFAULT = true;
+    // Dugme penceresinin genisligi (dugme genisligi x bu sayi): sagdaki olcum yazisi icin
+    static final float PANEL_W = 2.8f;
 
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
@@ -93,6 +97,8 @@ public class CaptureService extends Service {
     private int statFrames, statScans, statReadN;
     private long statDetNs, statReadNs, statLastTick;
     private String lastDet = "-", lastRead = "-";
+    private String battTempText = ""; // kare/sn satirinin yanindaki pil sicakligi, ornegin " 41.2°"
+    private int tempTick;
     // Yakalama durdu mu (baska bir ekran kaydi vb.): kare gelmiyor
     private volatile boolean lost;
     private int zeroTicks;
@@ -254,7 +260,7 @@ public class CaptureService extends Service {
         btnSize = size;
         showStats = prefs.getBoolean("olcum", true);
         wideApplied = showStats;
-        buttonParams =new WindowManager.LayoutParams(showStats ? Math.round(size * 2.45f) : size, size,
+        buttonParams = new WindowManager.LayoutParams(showStats ? Math.round(size * PANEL_W) : size, size,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
@@ -268,7 +274,7 @@ public class CaptureService extends Service {
     /** Olcum yazisi acik/kapali olunca dugme penceresinin genisligini ayarlar (ana is parcacigi). */
     private void applyButtonSize() {
         if (button == null || wm == null || buttonParams == null) return;
-        buttonParams.width = wideApplied ? Math.round(btnSize * 2.45f) : btnSize;
+        buttonParams.width = wideApplied ? Math.round(btnSize * PANEL_W) : btnSize;
         buttonParams.height = btnSize;
         try {
             wm.updateViewLayout(button, buttonParams);
@@ -283,7 +289,7 @@ public class CaptureService extends Service {
      */
     private void checkLost() {
         beat = !beat;
-        boolean expect = symbolsOn && !prefs.getBoolean("tasarruf", false)
+        boolean expect = symbolsOn && !prefs.getBoolean("tasarruf", SAVE_DEFAULT)
                 && (power == null || power.isInteractive()); // ekran kapaliyken kare gelmemesi normal
         if (expect && statFrames == 0) zeroTicks++; else zeroTicks = 0;
         boolean nowLost = expect && zeroTicks >= 3;
@@ -336,10 +342,11 @@ public class CaptureService extends Service {
             last = SymbolPainter.LETTERS[lc] + " " + Math.round(stabilizer.lastX) + "," + Math.round(stabilizer.lastY)
                     + " " + (lr == 0 ? "D" : "T") + stabilizer.lastGone;
         }
+        if (tempTick++ % 3 == 0) battTempText = readBatteryTempText(); // sicaklik yavas degisir: 3 saniyede bir oku
         statLines = new String[]{
                 "tarama " + lastDet + " ms",
                 String.format(java.util.Locale.US, "%.1f", statScans * 1000f / el) + " tarama/sn",
-                Math.round(statFrames * 1000f / el) + " kare/sn",
+                Math.round(statFrames * 1000f / el) + " kare/sn" + battTempText,
                 "titreme D" + stabilizer.flickD + " T" + stabilizer.flickT,
                 "son " + last};
         statFrames = 0;
@@ -484,6 +491,20 @@ public class CaptureService extends Service {
         startActivity(i);
     }
 
+    /** Pil sicakligini olcum yazisi icin metne cevirir, ornegin " 41.2°". Okunamazsa bos metin dondurur. */
+    private String readBatteryTempText() {
+        try {
+            Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (b != null) {
+                int t = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1); // 0.1 derece
+                if (t > 0) return String.format(java.util.Locale.US, " %.1f°", t / 10f);
+            }
+        } catch (Exception e) {
+            // okunamazsa sicaklik yazilmaz
+        }
+        return "";
+    }
+
     /** Telefon sicaksa veya pil azsa taramayi seyreklestirir (1 = normal). */
     private int readHeatMult() {
         int m = 1;
@@ -531,7 +552,7 @@ public class CaptureService extends Service {
             if (img == null) return false;
             got = true;
             statFrames++;
-            saveMode = prefs.getBoolean("tasarruf", false);
+            saveMode = prefs.getBoolean("tasarruf", SAVE_DEFAULT);
             int speed = prefs.getInt("hiz", 1);
             long gap = speed == 0 ? 250 : (speed == 1 ? 165 : 100);
             long now = SystemClock.uptimeMillis();
