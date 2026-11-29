@@ -16,6 +16,11 @@ final class SymbolPainter {
             "Koyu turkuaz", "Koyu fuşya (erik)", "Bej"};
     static final String[] LETTERS = {"", "B", "S", "T", "O", "K", "P", "M", "V", "A", "D", "Y", "L", "Z", "F", "N",
             "C", "H", "R", "\u03A0", "J", "\u0398", "W", "X", "\u03A9", "\u03A3", "\u0394", "\u03A6", "\u03A8"};
+    /** Renk adinin 3 harfli kisaltmasi (Turkce). Sira NAMES ile ayni. */
+    static final String[] CODES = {"", "BEY", "SAR", "TUR", "SOM", "KIR", "PEM", "MOR", "MAV", "AMV",
+            "KYE", "YE\u015E", "LIM", "TKZ", "FU\u015E", "KAH",
+            "LAC", "LAV", "SMM", "NAN", "KRE", "\u015EEF", "G\u00DCL", "EFL", "ZEY", "KMO",
+            "KTZ", "ERK", "BEJ"};
     static final String[] SHAPE_NAMES = {"", "halka", "yıldız", "baklava", "kalp", "çarpı", "aşağı üçgen",
             "artı", "dolu kare", "boş kare", "dolu daire", "yukarı üçgen", "iki çizgi",
             "altıgen", "hedef", "sağ üçgen",
@@ -33,8 +38,9 @@ final class SymbolPainter {
 
     static void draw(Canvas c, int cls, int style, float cx, float cy, float r, Paint p) {
         float h = r * 0.16f;
-        if (style == 1 || style == 2) {
-            text(c, style == 1 ? LETTERS[cls] : String.valueOf(cls), cx, cy, r, h, p);
+        if (style >= 1 && style <= 3) {
+            // 1 = harf, 2 = sayi, 3 = 3 harfli kisaltma
+            text(c, style == 1 ? LETTERS[cls] : style == 2 ? String.valueOf(cls) : CODES[cls], cx, cy, r, h, p);
             return;
         }
         PATH.reset();
@@ -286,11 +292,22 @@ final class SymbolPainter {
     private static void text(Canvas c, String s, float cx, float cy, float r, float h, Paint p) {
         p.setTextAlign(Paint.Align.CENTER);
         p.setFakeBoldText(true);
-        p.setTextSize(r * (s.length() > 1 ? 1.45f : 1.9f));
+        float edge;
+        if (s.length() >= 3) {
+            // 3 harfli kisaltma: yazinin genisligi diger simgelerle ayni (2 x r) olsun, kenar yaziyla orantili
+            p.setTextSize(r);
+            float wd = p.measureText(s);
+            float size = wd > 0f ? Math.min(r * 1.45f, 2f * r * r / wd) : r;
+            p.setTextSize(size);
+            edge = size * 0.15f;
+        } else {
+            p.setTextSize(r * (s.length() > 1 ? 1.45f : 1.9f));
+            edge = h * 2.2f;
+        }
         float y = cy - (p.descent() + p.ascent()) / 2f;
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeJoin(Paint.Join.ROUND);
-        p.setStrokeWidth(h * 2.2f);
+        p.setStrokeWidth(edge);
         p.setColor(EDGE);
         c.drawText(s, cx, y, p);
         p.setStyle(Paint.Style.FILL);

@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
         sv.addView(root);
 
         label(root, "RenkAyırt Oyun", 26, true);
-        label(root, "Oyundaki renklerin üstüne küçük şekil, harf veya sayı koyar. "
+        label(root, "Oyundaki renklerin üstüne küçük şekil, harf, sayı veya 3 harfli renk kısaltması koyar. "
                 + "Önce 1. adımı yap, sonra 2. adımla başlat, sonra oyuna geç. "
                 + "Ekranda çıkan yuvarlak ON/OFF düğmesine dokunarak simgeleri açıp kapatırsın. "
                 + "Düğmeyi basılı tutarsan bu ekran açılır, sürüklersen yerini değiştirirsin.", 15, false);
@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
 
         label(root, "Simge stili", 18, true);
         RadioGroup styles = new RadioGroup(this);
-        String[] styleNames = {"Şekiller", "Harfler", "Sayılar"};
+        String[] styleNames = {"Şekiller", "Harfler", "Sayılar", "3 harf (renk kısaltması)"};
         int curStyle = prefs.getInt("stil", 0);
         for (int i = 0; i < styleNames.length; i++) {
             RadioButton rb = new RadioButton(this);
@@ -276,7 +276,8 @@ public class MainActivity extends Activity {
                 float cx = rowH * 0.6f;
                 c.drawCircle(cx, cy, rowH * 0.44f, bgPaint);
                 SymbolPainter.draw(c, k, st, cx, cy, rowH * 0.3f, shapePaint);
-                String detail = SymbolPainter.SHAPE_NAMES[k] + ", " + SymbolPainter.LETTERS[k] + ", " + k;
+                String detail = SymbolPainter.SHAPE_NAMES[k] + ", " + SymbolPainter.LETTERS[k] + ", " + k
+                        + ", " + SymbolPainter.CODES[k];
                 textPaint.setTextSize(rowH * 0.3f);
                 textPaint.setColor(0xFFFFFFFF);
                 c.drawText(SymbolPainter.NAMES[k], rowH * 1.3f, cy - rowH * 0.04f, textPaint);
