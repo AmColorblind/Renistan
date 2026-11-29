@@ -15,6 +15,7 @@ final class Stabilizer {
     private static final int CONFIRM = 2;
     private static final int MISS_MAX = 3;
     private static final int MISS_MAX_BALL = 2;
+    private static final float RELOCATE = 1.2f; // tasima yaricapi: etiket boyunun kati (sadece fotograf modu)
 
     private static final class Track {
         float x, y, w, h;
@@ -98,6 +99,14 @@ final class Stabilizer {
     }
 
     List<Detector.Item> update(List<Detector.Item> items) {
+        return update(items, false);
+    }
+
+    /**
+     * relocate = true (fotograf modu): onayli bir etiketin nesnesi ayni sinifla biraz kaydiysa (sayfa kaydi, simge yer
+     * degistirdi) etiket hemen yeni yere tasinir; eski yerde hayalet kalmaz, yeni yer 2 tarama beklemez.
+     */
+    List<Detector.Item> update(List<Detector.Item> items, boolean relocate) {
         int nt = tracks.size();
         int ni = items.size();
         boolean[] used = new boolean[nt];
@@ -150,6 +159,32 @@ final class Stabilizer {
                     t.miss = 0; // eski sinif gorunmeye devam eder
                 }
                 break;
+            }
+        }
+
+        // 2b) ayni sinifli nesne az kaydi: onayli, bu taramada bulunamayan en yakin iz onunla birlikte tasinir
+        if (relocate) {
+            for (int i = 0; i < ni; i++) {
+                if (done[i]) continue;
+                Detector.Item it = items.get(i);
+                if (it.ball) continue;
+                int best = -1;
+                float bd = Float.MAX_VALUE;
+                for (int k = 0; k < nt; k++) {
+                    if (used[k]) continue;
+                    Track t = tracks.get(k);
+                    if (t.ball || t.cls != it.cls || t.hits < CONFIRM) continue;
+                    float d = (float) Math.hypot(it.x - t.x, it.y - t.y);
+                    if (d <= RELOCATE * Math.min(t.w, t.h) && d < bd) { bd = d; best = k; }
+                }
+                if (best >= 0) {
+                    used[best] = true;
+                    done[i] = true;
+                    Track t = tracks.get(best);
+                    t.pendN = 0;
+                    t.pendCls = 0;
+                    apply(t, it);
+                }
             }
         }
 

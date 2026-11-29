@@ -662,7 +662,8 @@ public class CaptureService extends Service {
                 raw = detector.detect(pixels);
             }
             if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;
-            List<Detector.Item> items = stabilizer.update(raw); // taramadan taramaya titremeyi yumusat
+            // taramadan taramaya titremeyi yumusat; fotograf modunda nesnesi kayan etiket hemen yeni yere tasinir
+            List<Detector.Item> items = photo ? stabilizer.update(raw, true) : stabilizer.update(raw);
             statDetNs += System.nanoTime() - td0;
             statScans++;
             if (saveMode && raw.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
