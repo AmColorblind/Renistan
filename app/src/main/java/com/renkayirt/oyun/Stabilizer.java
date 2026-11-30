@@ -9,6 +9,8 @@ import java.util.List;
  * - Kaybolan ogeyi birkac tarama daha tutar (toplar icin daha az).
  * - Ayni yerde sinif degisirse ancak 2 taramada ust uste degisirse simgeyi degistirir.
  * - Boyut ve konum kucuk oynamalari yumusatilir.
+ * - "Kanit yoksa degisiklik yok": Probe verilirse, cevresi son gorulusunden beri degismemis bir etiket bu taramada
+ *   bulunamadi ya da baska sinifta bulundu diye silinmez / degistirilmez, cevresi degismemis yerde yeni etiket acilmaz.
  */
 final class Stabilizer {
 
@@ -16,8 +18,31 @@ final class Stabilizer {
     private static final int MISS_MAX = 3;
     private static final int MISS_MAX_BALL = 2;
     private static final float RELOCATE = 1.2f; // tasima yaricapi: etiket boyunun kati (sadece fotograf modu)
+    private static final float BALL_DEAD = 2.5f; // topun konumu bu kadar piksele kadar oynarsa etiket yerinde kalir
+
+    /**
+     * "Gormedigim sey yok demek degildir": etiketin altini kendi simgemiz kapatiyor, kucuk nesne taramada bulunamayabilir.
+     * Nesnenin cevresi (kendi degisen simgelerimiz haric) son gorulusunden beri DEGISMEDIYSE nesne de degismemistir;
+     * bu taramada bulunamamasi kanit sayilmaz (iz tutulur, kayip sayilmaz, yerine yeni oge acilmaz).
+     */
+    interface Probe {
+        /** x,y,w,h kutusunda `since` taramasindan SONRA ekran (kendi simgelerimiz haric) degisti mi? */
+        boolean changedSince(float x, float y, float w, float h, int since);
+
+        /** Kutuda, degismis ama henuz hicbir taramada (simge dairelerimizin DISINDA) temiz gorulmemis piksel var mi? */
+        boolean dirtyIn(float x, float y, float w, float h);
+    }
+
+    private Probe probe;            // null: eski davranis
+    volatile int heldNow;           // bu taramada tutulan iz sayisi (olcum icin)
+    volatile int heldTotal;         // toplam tutma sayisi (olcum icin)
+
+    void setProbe(Probe p) {
+        probe = p;
+    }
 
     private static final class Track {
+        int seenAt;      // en son gercekten eslestigi tarama no
         float x, y, w, h;
         float px = Float.NaN, py = Float.NaN; // son konum degisiminden onceki konum (geri sekme tespiti)
         int cls;
@@ -45,13 +70,21 @@ final class Stabilizer {
         recent.clear();
     }
 
-    /** Henuz onaylanmamis iz var mi (yeni oge ya da sinif degisikligi bir tarama daha bekliyor)? */
+    /**
+     * Karara baglanmamis iz var mi? Yeni oge ya da sinif degisikligi bir tarama daha bekliyor, ya da kayip sayilan bir iz
+     * silinmek icin birkac tarama daha bekliyor. Ekran sabit olsa da bu durumda birkac tarama daha yapilmali.
+     */
     boolean hasPending() {
         for (int k = 0; k < tracks.size(); k++) {
             Track t = tracks.get(k);
-            if (t.hits < CONFIRM || t.pendN > 0) return true;
+            if (t.hits < CONFIRM || t.pendN > 0 || t.miss > 0) return true;
         }
         return false;
+    }
+
+    /** Son yapilan taramanin numarasi (bir sonraki update bunun 1 fazlasidir). */
+    int scanNo() {
+        return scanNo;
     }
 
     private static float matchRadius(Track t, Detector.Item it) {
@@ -63,8 +96,8 @@ final class Stabilizer {
         if (t.ball) {
             float d = (float) Math.hypot(it.x - t.x, it.y - t.y);
             boolean bounce = d > 2.5f && !Float.isNaN(t.px) && Math.hypot(it.x - t.px, it.y - t.py) <= 0.35f * t.w;
-            if (!bounce) {
-                if (d > 2.5f) { t.px = t.x; t.py = t.y; }
+            if (!bounce && d > BALL_DEAD) { // kucuk oynamalar yok sayilir: duran topta etiket titremesin
+                t.px = t.x; t.py = t.y;
                 t.x = it.x; t.y = it.y;
             }
             t.w = 0.5f * t.w + 0.5f * it.w;
@@ -96,6 +129,15 @@ final class Stabilizer {
             recent.remove(k);
             return;
         }
+    }
+
+    private boolean nearHeld(boolean[] held, Detector.Item it) {
+        for (int k = 0; k < held.length; k++) {
+            if (!held[k]) continue;
+            Track t = tracks.get(k);
+            if (Math.hypot(it.x - t.x, it.y - t.y) < 0.6f * Math.min(t.w, t.h)) return true;
+        }
+        return false;
     }
 
     List<Detector.Item> update(List<Detector.Item> items) {
@@ -134,6 +176,7 @@ final class Stabilizer {
                 Track t = tracks.get(best);
                 t.pendN = 0;
                 apply(t, it);
+                t.seenAt = scanNo;
             }
         }
 
@@ -149,12 +192,17 @@ final class Stabilizer {
                 if (Math.hypot(it.x - t.x, it.y - t.y) > lim) continue;
                 used[k] = true;
                 done[i] = true;
+                if (probe != null && t.hits >= CONFIRM && !probe.changedSince(it.x, it.y, it.w, it.h, t.seenAt)) {
+                    t.miss = 0; t.pendN = 0; t.pendCls = 0; // ekran degismedi: sinif degisimi kendi simgemizin yan etkisi, eski sinif surer
+                    break;
+                }
                 if (t.pendCls == it.cls) t.pendN++; else { t.pendCls = it.cls; t.pendN = 1; }
                 if (t.pendN >= 2) {
                     t.cls = it.cls;
                     t.pendN = 0;
                     t.pendCls = 0;
                     apply(t, it);
+                    t.seenAt = scanNo;
                 } else {
                     t.miss = 0; // eski sinif gorunmeye devam eder
                 }
@@ -168,6 +216,7 @@ final class Stabilizer {
                 if (done[i]) continue;
                 Detector.Item it = items.get(i);
                 if (it.ball) continue;
+                if (probe != null && !probe.dirtyIn(it.x, it.y, it.w, it.h)) continue; // ekran orada degismedi: nesne oraya tasinmis olamaz
                 int best = -1;
                 float bd = Float.MAX_VALUE;
                 for (int k = 0; k < nt; k++) {
@@ -184,6 +233,23 @@ final class Stabilizer {
                     t.pendN = 0;
                     t.pendCls = 0;
                     apply(t, it);
+                    t.seenAt = scanNo;
+                }
+            }
+        }
+
+        // 2c) kanit yok: eslesmeyen onayli iznin cevresi degismediyse iz tutulur (kayip sayilmaz, D ile silinmez)
+        boolean[] held = new boolean[nt];
+        heldNow = 0;
+        if (probe != null) {
+            for (int k = 0; k < nt; k++) {
+                if (used[k]) continue;
+                Track t = tracks.get(k);
+                if (t.ball || t.hits < CONFIRM) continue;
+                if (!probe.changedSince(t.x, t.y, t.w, t.h, t.seenAt)) {
+                    held[k] = true;
+                    heldNow++;
+                    heldTotal++;
                 }
             }
         }
@@ -192,16 +258,19 @@ final class Stabilizer {
         for (int i = 0; i < ni; i++) {
             if (done[i]) continue;
             Detector.Item it = items.get(i);
+            if (probe != null && !it.ball && nearHeld(held, it)) continue; // tutulan izin yerinde cikan "yeni oge" kendi simgemizin yan etkisi
+            if (probe != null && !probe.dirtyIn(it.x, it.y, it.w, it.h)) continue; // ekran orada degismedi: bu oge yeni olamaz
             Track t = new Track();
             t.x = it.x; t.y = it.y; t.w = it.w; t.h = it.h; t.cls = it.cls; t.ball = it.ball;
             t.hits = 1;
+            t.seenAt = scanNo;
             tracks.add(t);
             if (!it.ball) noteReturn(it);
         }
 
         // 4) eslesmeyen eski izler: kayip say, yerine baska oge geldiyse hemen sil
         for (int k = 0; k < nt; k++) {
-            if (used[k]) continue;
+            if (used[k] || held[k]) continue;
             Track t = tracks.get(k);
             t.miss++;
             float lim = 0.6f * Math.min(t.w, t.h);

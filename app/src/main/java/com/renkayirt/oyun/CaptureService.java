@@ -75,8 +75,10 @@ public class CaptureService extends Service {
     private int realH;
     private int[] pixels;
     private int[] rowBuf;
-    private int lastHash;
-    private volatile boolean hasHash;
+    private ChangeClock clock;           // ekranin hangi yerinin ne zaman degistigi ("kanit yoksa degisiklik yok")
+    private volatile boolean needRef;    // acma-kapama / yakalama donusu: ekran degisim saati sifirlansin (bg thread yapar)
+    private int quietScans;              // ust uste kac taramada ne ekran ne simgeler degisti
+    private float[] drawnPacked = ChangeClock.EMPTY; // simdi ekranda cizili simgeler (ChangeClock.pack)
     private volatile int emptyStreak;
     private PowerManager power;
     private long nextHeatCheck;
@@ -197,6 +199,8 @@ public class CaptureService extends Service {
             rowBuf = new int[capW];
             detector = new Detector(capW, capH);
             photoDetector = new PhotoDetector(capW, capH);
+            clock = new ChangeClock(capW, capH);
+            stabilizer.setProbe(clock);
 
             addOverlay();
             addButton();
@@ -313,6 +317,8 @@ public class CaptureService extends Service {
                 lastItems = Collections.emptyList();
                 discsA = new float[0];
                 discsB = new float[0];
+                drawnPacked = ChangeClock.EMPTY;
+                needRef = true;
                 stabilizer.reset();
                 overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
                 ui.post(new Runnable() {
@@ -336,7 +342,7 @@ public class CaptureService extends Service {
             }
         } else if (lost) {
             lost = false;
-            hasHash = false; // simgeler hemen geri gelsin
+            needRef = true; // simgeler hemen geri gelsin
         }
     }
 
@@ -400,7 +406,7 @@ public class CaptureService extends Service {
 
     void toggle() {
         symbolsOn = !symbolsOn;
-        hasHash = false;
+        needRef = true;
         emptyStreak = 0;
         lastItems = Collections.emptyList();
         lastStyle = -1;
@@ -594,7 +600,9 @@ public class CaptureService extends Service {
             if (photo != lastPhoto) {
                 // mod degisti: eski simgeleri, izleri ve ekran ozetini sil
                 lastPhoto = photo;
-                hasHash = false;
+                clock.reset(ChangeClock.EMPTY);
+                drawnPacked = ChangeClock.EMPTY;
+                quietScans = 0;
                 emptyStreak = 0;
                 pendTries = 0;
                 lastBadge = 0;
@@ -605,6 +613,14 @@ public class CaptureService extends Service {
                 stabilizer.reset();
                 overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
             }
+            if (needRef) {
+                // simgeler acildi / yakalama geri geldi: ekran degisim saati bastan baslasin
+                needRef = false;
+                clock.reset(ChangeClock.EMPTY);
+                drawnPacked = ChangeClock.EMPTY;
+                quietScans = 0;
+                pendTries = 0;
+            }
             long t0 = now;
 
             Image.Plane plane = img.getPlanes()[0];
@@ -612,7 +628,6 @@ public class CaptureService extends Service {
             buf.order(ByteOrder.nativeOrder());
             IntBuffer ib = buf.asIntBuffer();
             int rowInts = plane.getRowStride() / 4;
-            int hash = 17;
             // Olcum yazisi her saniye degisir; dugme bolgesi "ekran degisti mi" kontrolune girmesin
             int bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
             if (btnScrW > 0) {
@@ -627,26 +642,28 @@ public class CaptureService extends Service {
                 ib.position(y * rowInts);
                 ib.get(rowBuf, 0, capW);
                 int o = y * capW;
-                boolean inBand = y >= by0 && y < by1;
                 for (int x = 0; x < capW; x++) {
                     int v = rowBuf[x]; // bellekte R,G,B,A sirasi: int olarak A B G R
                     int px = 0xFF000000 | (v & 0xFF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF);
                     pixels[o + x] = px;
-                    if (!(inBand && x >= bx0 && x < bx1)) hash = hash * 31 + px;
                 }
             }
+            // Ekran degisti mi: son bilinen kareyle karsilastir (kendi simgelerimizin degisen yerleri ve dugme bolgesi haric)
+            int nflag = clock.diff(pixels, firstRow, bx0, by0, bx1, by1);
+            boolean sceneChanged = nflag > ChangeClock.SCENE_THR;
             statReadNs += System.nanoTime() - tr0;
             statReadN++;
-            if (hasHash && hash == lastHash) {
-                // ekran ayni, bos yere tarama yapma. Tek istisna: fotograf modunda onay bekleyen
-                // simge varsa (yeni simge 2 taramada onaylanir) en cok 3 kez daha tara
-                if (!(photo && pendTries < 3 && stabilizer.hasPending())) return true;
+            // Ekran degismedi + simgelerimiz oturdu (son 2 taramada degismedi) -> bos yere tarama yapma.
+            // Tek istisna: onay bekleyen simge varsa (yeni simge 2 taramada onaylanir) en cok 6 kez daha tara
+            boolean skip = !sceneChanged && quietScans >= 2;
+            if (skip && stabilizer.hasPending() && pendTries < 6) {
+                skip = false;
                 pendTries++;
-            } else {
+            } else if (!skip && sceneChanged) {
                 pendTries = 0;
             }
-            lastHash = hash;
-            hasHash = true;
+            if (skip) return true;
+            clock.commit(stabilizer.scanNo() + 1, pixels);
 
             float[] a = discsA;
             float[] b = discsB;
@@ -675,8 +692,11 @@ public class CaptureService extends Service {
             List<Detector.Item> items = photo ? stabilizer.update(raw, true) : stabilizer.update(raw);
             statDetNs += System.nanoTime() - td0;
             statScans++;
+            clock.endScan(all);
             if (saveMode && raw.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
                 // tasarruf modunda tek bos kare (yeniden baglanma sonrasi) simgeleri silmesin
+                clock.advance(drawnPacked);
+                quietScans = 0;
                 lastCostMs = SystemClock.uptimeMillis() - t0;
                 return true;
             }
@@ -693,9 +713,17 @@ public class CaptureService extends Service {
             }
             discsB = discsA;
             discsA = nd;
-            boolean changed = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate
-                    || !sameItems(items, lastItems);
-            if (symbolsOn && changed) overlay.update(items, capW, capH, style, sf, bdg, plate);
+            boolean lookChanged = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate;
+            boolean changed = lookChanged || !sameItems(items, lastItems);
+            if (symbolsOn && changed) {
+                overlay.update(items, capW, capH, style, sf, bdg, plate);
+                drawnPacked = ChangeClock.pack(items, sf);
+            }
+            if (lookChanged) clock.reset(drawnPacked); // tum simgelerin gorunumu degisti: ekran degisim saati bastan
+            else clock.advance(drawnPacked);
+            if (changed || sceneChanged) quietScans = 0;
+            else quietScans++;
+            if (changed) pendTries = 0; // simgeler degisti: yeni durum icin ek tarama hakki yenilenir
             lastBadge = bdg;
             lastPlate = plate;
             lastStyle = style;

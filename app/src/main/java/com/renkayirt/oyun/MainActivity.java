@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
@@ -131,7 +132,14 @@ public class MainActivity extends Activity {
                     return;
                 }
                 MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-                startActivityForResult(m.createScreenCaptureIntent(), REQ_CAPTURE);
+                Intent capture;
+                if (Build.VERSION.SDK_INT >= 34) {
+                    // Android 14+: yalnizca varsayilan ekran yakalansin; "tek uygulama" secimi beklenmez (telefonda dogrulanmadi)
+                    capture = m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay());
+                } else {
+                    capture = m.createScreenCaptureIntent();
+                }
+                startActivityForResult(capture, REQ_CAPTURE);
             }
         });
         button(root, "Durdur", new View.OnClickListener() {
