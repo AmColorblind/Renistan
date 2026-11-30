@@ -37,9 +37,10 @@ SAHNE_APK = os.environ.get('APK_SAHNE', '/tmp/apks/sahne.apk')
 CELL = 12          # piksel: simge haritasi hucre boyu
 CELL_MIN_PX = 6    # bir hucre "dolu" sayilmak icin sahneden farkli piksel sayisi
 DIFF_TH = 40       # sahne ile kanal farki esigi (sahnedeki parlak serit +30 ekler: sayilmasin)
-REPEAT = int(os.environ.get("REPEAT", "2"))   # eski/yeni sirasi kac tur tekrarlansin
+REPEAT = int(os.environ.get("REPEAT", "2"))   # eski/yeni sirasi kac tur tekrarlansin (ABBA)
+STARTS = int(os.environ.get("STARTS", "3"))   # her surum icin kac soguk baslatma denemesi
 T0 = time.time()
-DEADLINE = T0 + 30 * 60
+DEADLINE = T0 + 48 * 60
 
 
 def log(*a):
@@ -479,7 +480,7 @@ def observe(label, base, mask, tbox, args, settle=8, secs=30, hud_every=1.3):
     return res
 
 
-def swap_test(label, B, mask, tbox, n=6, win=7.0):
+def swap_test(label, B, mask, tbox, n=5, win=6.0):
     """Sahneyi n kez degistirir (1<->2); her seferinde simge haritasinin son haline oturma suresini olcer."""
     rnd = random.Random(1234)
     scene(1)
@@ -546,24 +547,29 @@ def crash_log(label):
             log('    ' + l[:200])
 
 
+def cold_start(label, apk, disp):
+    """Eski kurulumu siler, APK'yi kurar, izinleri verir, sahneyi acar, yakalamayi baslatir. True: servis calisiyor."""
+    adb('uninstall', PKG)
+    log(adb('install', '-r', apk, timeout=180))
+    sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
+    sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
+    sh('appops set %s PROJECT_MEDIA allow' % PKG)   # varsa onay penceresini atlatir; yoksa pencere dokunusla gecilir
+    adb('logcat', '-c')
+    scene(1)
+    time.sleep(2.5)
+    ok = start_capture(disp)
+    log('baslatma: %s' % ('TAMAM' if ok else 'BASARISIZ'))
+    return ok
+
+
 def test_variant(label, apk, B1, B2, disp, mask, tbox):
     log('\n##### %s (%s) #####' % (label, apk))
     res = {}
     if not os.path.exists(apk):
         log('APK yok')
         return res
-    adb('uninstall', PKG)
-    log(adb('install', '-r', apk, timeout=180))
-    sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
-    sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
-    sh('appops set %s PROJECT_MEDIA allow' % PKG)   # varsa onay penceresini atlatir; yoksa pencere dokunusla gecilir
-    log('overlay izni:', sh('appops get %s SYSTEM_ALERT_WINDOW' % PKG))
-    adb('logcat', '-c')
-    scene(1)
-    time.sleep(2.5)
-    ok = start_capture(disp)
+    ok = cold_start(label, apk, disp)
     res['baslatma'] = ok
-    log('baslatma: %s' % ('TAMAM' if ok else 'BASARISIZ'))
     if not ok:
         emit_image('%s-basarisiz' % label, grab_png())
         crash_log(label)
@@ -573,11 +579,11 @@ def test_variant(label, apk, B1, B2, disp, mask, tbox):
     time.sleep(5)
     overlay_info()
     emit_image('%s-ilk' % label, grab_png())
-    res['temiz'] = observe('%s temiz-sabit' % label, B1, mask, tbox, (1, False, False), settle=8, secs=30)
+    res['temiz'] = observe('%s temiz-sabit' % label, B1, mask, tbox, (1, False, False), settle=8, secs=22)
     emit_image('%s-temiz' % label, grab_png())
-    res['gurultulu'] = observe('%s gurultulu-sabit' % label, B1, mask, tbox, (1, True, False), settle=6, secs=30)
+    res['gurultulu'] = observe('%s gurultulu-sabit' % label, B1, mask, tbox, (1, True, False), settle=6, secs=26)
     emit_image('%s-gurultulu' % label, grab_png())
-    res['hareket'] = observe('%s hareketli-serit' % label, B1, mask, tbox, (1, False, True), settle=6, secs=40)
+    res['hareket'] = observe('%s hareketli-nesne' % label, B1, mask, tbox, (1, False, True), settle=6, secs=36)
     emit_image('%s-hareket' % label, grab_png())
     res['swap'] = swap_test('%s sahne-degisimi' % label, {1: B1, 2: B2}, mask, tbox)
     emit_image('%s-swap' % label, grab_png())
@@ -662,6 +668,51 @@ def selftest():
     log('SELFTEST TAMAM')
 
 
+def symbols_visible(frame, base, mask, need=300):
+    return int(cellmap(frame, base, mask).sum()) >= need
+
+
+def startup_trial(label, apk, B1, B2, disp, mask, tbox):
+    """Soguk baslatma: yakalama baslayinca sahne on plana gelir; simgelerin kac sn'de geldigi olculur."""
+    log('\\n##### %s #####' % label)
+    r = {'servis': False, 'ilk_simge_sn': None, 'dokununca_geldi': None}
+    ok = cold_start(label, apk, disp)
+    r['servis'] = ok
+    if not ok:
+        return r
+    time.sleep(2)
+    scene(1)
+    t0 = time.time()
+    last = None
+    while time.time() - t0 < 25:
+        f = grab()
+        if f is None:
+            continue
+        last = f
+        if symbols_visible(f, B1, mask):
+            r['ilk_simge_sn'] = round(time.time() - t0, 1)
+            break
+    if r['ilk_simge_sn'] is None:
+        log('  SIMGE GELMEDI (25 sn). tani:')
+        x0, y0, x1, y1 = tbox
+        if last is not None:
+            for t in ocr_crops([last[y0:y1, x0:x1].copy()]):
+                log('   olcum yazisi: %r' % t.strip().replace('\\n', ' | '))
+            emit_image('%s-gelmedi' % label, last)
+        overlay_info()
+        scene(2)     # ekran degisince geliyor mu? (boru hatti canli mi, yoksa sabit ekranda mi takildi)
+        t1 = time.time()
+        r['dokununca_geldi'] = False
+        while time.time() - t1 < 8:
+            f = grab()
+            if f is not None and symbols_visible(f, B2, mask):
+                r['dokununca_geldi'] = round(time.time() - t1, 1)
+                break
+    log('SONUC %s: %s' % (label, ' '.join('%s=%s' % kv for kv in r.items())))
+    adb('shell', 'am', 'force-stop', PKG)
+    return r
+
+
 def flat(r):
     """Bir surumun sonuc sozlugunu (anahtar, deger) listesine duzlestirir."""
     rows = [('baslatma', r.get('baslatma'))]
@@ -679,8 +730,14 @@ def flat(r):
     return rows
 
 
-def print_table(allres):
+def print_table(allres, starts=None):
     labels = list(allres.keys())
+    if starts:
+        log('\n=== SOGUK BASLATMA ===')
+        for name, lst in starts.items():
+            t = [x['ilk_simge_sn'] for x in lst]
+            fails = sum(1 for x in lst if x['ilk_simge_sn'] is None)
+            log('%s: deneme=%d simge_gelmedi=%d ilk_simge_sn=%s dokununca_geldi=%s' % (name, len(lst), fails, t, [x['dokununca_geldi'] for x in lst if x['ilk_simge_sn'] is None]))
     if not labels:
         return
     log('\n=== KARSILASTIRMA ===')
@@ -736,9 +793,21 @@ def main():
     emit_image('sahne-1', B1)
     emit_image('sahne-2', B2)
 
+    # isinma turu: emulatorun acilis sonrasi yavasligi ilk olculen surumu haksiz etkilemesin (sonucu sayilmaz)
+    try:
+        log('\n##### ISINMA (sayilmaz) #####')
+        if cold_start('isinma', APKS[1][1], disp):
+            time.sleep(2)
+            scene(1)
+            time.sleep(20)
+        adb('shell', 'am', 'force-stop', PKG)
+    except Exception:  # noqa
+        log('HATA isinma:\n' + traceback.format_exc())
+
     allres = {}
     for rnd in range(1, REPEAT + 1):
-        for name, apk in APKS:
+        order = APKS if rnd % 2 == 1 else APKS[::-1]       # ABBA: siralama etkisi dengelensin
+        for name, apk in order:
             label = '%s%d' % (name, rnd)
             if time.time() > DEADLINE:
                 log('SURE DOLDU: %s atlandi' % label)
@@ -747,7 +816,18 @@ def main():
                 allres[label] = test_variant(label, apk, B1, B2, disp, mask, tbox)
             except Exception:  # noqa
                 log('HATA %s:\n%s' % (label, traceback.format_exc()))
-    print_table(allres)
+    starts = {}
+    for rnd in range(1, STARTS + 1):
+        order = APKS if rnd % 2 == 1 else APKS[::-1]
+        for name, apk in order:
+            if time.time() > DEADLINE:
+                log('SURE DOLDU: baslatma denemesi atlandi')
+                continue
+            try:
+                starts.setdefault(name, []).append(startup_trial('%s-baslatma%d' % (name, rnd), apk, B1, B2, disp, mask, tbox))
+            except Exception:  # noqa
+                log('HATA baslatma %s:\n%s' % (name, traceback.format_exc()))
+    print_table(allres, starts)
     log('BITTI (%.0f sn)' % (time.time() - T0))
 
 

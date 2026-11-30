@@ -15,7 +15,7 @@ import android.view.WindowManager;
  * Emulator testi icin sahne: duz renkli kareler, kucuk daireler, hareketli top.
  * Urun APK'sinin parcasi degildir. Sekiller ve renkler kendi uretimimizdir (telifsiz).
  * Intent ekleri: varyant (1 ya da 2: yerlesim), gurultu (arka plan hafifce nefes alir: canli ekran),
- * hareket (alttaki kucuk karelerin uzerinden hafif parlak bir serit saga sola gider: oyunlardaki canli ogeler gibi).
+ * hareket (ustteki kucuk karelerin uzerinden, her kanala +30 ekleyen 20x20 piksellik nesne yavasca saga sola gider).
  */
 public class SahneActivity extends Activity {
     private SahneView view;
@@ -119,9 +119,12 @@ public class SahneActivity extends Activity {
                 c.drawRect(x2, 0.935f * h, x2 + q2, 0.935f * h + q2, p);
             }
 
-            if (hareket) { // iki sirayi da kesen, her kanala +30 ekleyen dar serit saga sola gider
-                float bx = w * (0.5f + 0.42f * (float) Math.sin(t * 2.0 * Math.PI / 16000.0));
-                c.drawRect(bx, 0.875f * h, bx + 0.034f * w, 0.975f * h, add);
+            if (hareket) { // yavas giden kucuk parlak nesne (ucgen dalga, yaklasik 14 px/sn), ustteki kucuk karelerin hizasinda
+                float ph = (float) ((t / 1000.0 / 43.0) % 2.0);
+                if (ph > 1f) ph = 2f - ph;
+                float bx = w * 0.08f + w * 0.84f * ph;
+                float by = 0.885f * h + 0.008f * h;
+                c.drawRect(bx, by, bx + 0.028f * w, by + 0.028f * w, add);
             }
             if (gurultu || hareket) postInvalidateOnAnimation();
         }
