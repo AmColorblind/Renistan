@@ -5,6 +5,13 @@ name: Emulator testi
 
 on:
   workflow_dispatch:
+    inputs:
+      repeat:
+        description: 'Eski/yeni tur sayisi (0: sahne olcumlerini atla)'
+        default: '2'
+      starts:
+        description: 'Soguk baslatma denemesi (surum basina)'
+        default: '3'
   push:
     paths:
       - 'tools/emulator-test/**'
@@ -67,3 +74,6 @@ jobs:
           profile: pixel
           disable-animations: true
           script: python3 tools/emulator-test/emutest.py
+        env:
+          REPEAT: ${{ github.event.inputs.repeat || '2' }}
+          STARTS: ${{ github.event.inputs.starts || '3' }}

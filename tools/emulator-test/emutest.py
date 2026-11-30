@@ -668,6 +668,26 @@ def selftest():
     log('SELFTEST TAMAM')
 
 
+def btn_center(disp):
+    w, h, dens = disp
+    size = round(52 * dens / 160.0)
+    return round(w * 0.02) + size // 2, round(h * 0.20) + size // 2
+
+
+def diag_dump():
+    """Simge gelmeyince: sanal ekran / projeksiyon / uygulama gunlugu durumu (neden anlasilsin)."""
+    out = sh('dumpsys display', timeout=40)
+    lines = [l.strip() for l in out.splitlines() if re.search(r'Virtual|renkayirt|mirror', l, re.I)]
+    log('  [display] ' + ' || '.join(l[:170] for l in lines[:10]))
+    out = sh('dumpsys media_projection', timeout=40)
+    log('  [mproj] ' + ' | '.join(l.strip() for l in out.splitlines() if l.strip())[:600])
+    lc = adb('logcat', '-d', '-t', '400', timeout=40)
+    hits = [l for l in lc.splitlines() if re.search(r'renkayirt|VirtualDisplay|MediaProjection|ImageReader', l, re.I)]
+    log('  [logcat] %d satir; son 12:' % len(hits))
+    for l in hits[-12:]:
+        log('     ' + l[:190])
+
+
 def symbols_visible(frame, base, mask, need=300):
     return int(cellmap(frame, base, mask).sum()) >= need
 
@@ -700,6 +720,7 @@ def startup_trial(label, apk, B1, B2, disp, mask, tbox):
                 log('   olcum yazisi: %r' % t.strip().replace('\\n', ' | '))
             emit_image('%s-gelmedi' % label, last)
         overlay_info()
+        diag_dump()
         scene(2)     # ekran degisince geliyor mu? (boru hatti canli mi, yoksa sabit ekranda mi takildi)
         t1 = time.time()
         r['dokununca_geldi'] = False
@@ -708,6 +729,23 @@ def startup_trial(label, apk, B1, B2, disp, mask, tbox):
             if f is not None and symbols_visible(f, B2, mask):
                 r['dokununca_geldi'] = round(time.time() - t1, 1)
                 break
+        if r['dokununca_geldi'] is False:
+            # yuzen dugmeye iki kez dokun (kapat-ac): uygulama zorla yeniden taransin
+            cx, cy = btn_center(disp)
+            tap(cx, cy)
+            time.sleep(1.2)
+            tap(cx, cy)
+            t2 = time.time()
+            r['dugme_ile_geldi'] = False
+            while time.time() - t2 < 8:
+                f = grab()
+                if f is not None and symbols_visible(f, B2, mask):
+                    r['dugme_ile_geldi'] = round(time.time() - t2, 1)
+                    break
+            if f is not None:
+                x0, y0, x1, y1 = tbox
+                for t in ocr_crops([f[y0:y1, x0:x1].copy()]):
+                    log('   olcum yazisi (dugme denemesi sonrasi): %r' % t.strip().replace('\n', ' | '))
     log('SONUC %s: %s' % (label, ' '.join('%s=%s' % kv for kv in r.items())))
     adb('shell', 'am', 'force-stop', PKG)
     return r
@@ -737,7 +775,7 @@ def print_table(allres, starts=None):
         for name, lst in starts.items():
             t = [x['ilk_simge_sn'] for x in lst]
             fails = sum(1 for x in lst if x['ilk_simge_sn'] is None)
-            log('%s: deneme=%d simge_gelmedi=%d ilk_simge_sn=%s dokununca_geldi=%s' % (name, len(lst), fails, t, [x['dokununca_geldi'] for x in lst if x['ilk_simge_sn'] is None]))
+            log('%s: deneme=%d simge_gelmedi=%d ilk_simge_sn=%s | gelmeyenlerde: ekran_degisince=%s dugme_kapat_ac=%s' % (name, len(lst), fails, t, [x['dokununca_geldi'] for x in lst if x['ilk_simge_sn'] is None], [x.get('dugme_ile_geldi') for x in lst if x['ilk_simge_sn'] is None]))
     if not labels:
         return
     log('\n=== KARSILASTIRMA ===')
