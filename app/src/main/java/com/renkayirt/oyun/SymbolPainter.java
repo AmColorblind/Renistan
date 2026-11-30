@@ -24,13 +24,7 @@ final class SymbolPainter {
             "\u00C7AM", "YE\u015E", "L\u0130M", "TKZ", "FU\u015E", "KAH",
             "LCV", "LAV", "MEN", "NNE", "KRE", "\u015EFT", "G\u00DCL", "EFL", "ZYT", "PTL",
             "PET", "ERK", "BEJ", "SYH", "GR\u0130"};
-    static final String[] SHAPE_NAMES = {"", "halka", "yıldız", "baklava", "kalp", "çarpı", "aşağı üçgen",
-            "artı", "dolu kare", "boş kare", "dolu daire", "yukarı üçgen", "iki çizgi",
-            "altıgen", "hedef", "sağ üçgen",
-            "beşgen", "yarım daire", "boş üçgen", "boş baklava", "yukarı ok", "hilal", "üç nokta",
-            "L harfi şekli", "T harfi şekli", "dört köşeli yıldız", "zikzak", "kare ve nokta", "üç dikey çizgi",
-            "damla", "kum saati"};
-    /** Her sinifin tipik rengi (RGB): liste ve onizleme icin. PhotoDetector.classOf bu renkleri ayni sinifa koyar. */
+    /** Her sinifin tipik rengi (RGB): liste icin. PhotoDetector.classOf bu renkleri ayni sinifa koyar. */
     static final int[] REP_COLORS = {0x000000,
             0xFFFFFF, 0xFFDD00, 0xFF8C00, 0xFF786E, 0xE6191E, 0xFFA0FF, 0x8C28C8, 0x1E5AFF, 0x78E6FA,
             0x146E32, 0x28C83C, 0xB4E614, 0x00C896, 0xE614AA, 0x96552D,

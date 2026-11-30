@@ -22,6 +22,10 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
   Simge yoğunluğu: Az (en büyük alanların 8'de biri, en fazla 12), Orta (yarısı, en fazla 40), Çok (hepsi, en fazla 120; ısınabilir).
 - Daire (dokununca o yerin rengini söyler) ve otomatik mod sonra eklenecek.
 
+## Pil ve sabit ekran
+
+- Ekran değişmediyse ve simgeler oturduysa tarama yapılmaz (pil ve ısınma için). Altındaki ekran değişmediyse simge silinmez ya da taşınmaz, yeni simge de eklenmez (kanıt yoksa değişiklik yok); böylece sabit ekranda yanıp sönme olmaz.
+
 ## Ayarlar
 
 - **Simge stili**: Şekiller, Harfler, Sayılar, 3 harf (renk kısaltması).

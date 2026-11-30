@@ -140,7 +140,7 @@ final class PhotoDetector {
         out[3] = out[1] + size;
     }
 
-    /** Tek bir rengin (24 bit RGB) adi: 1..Detector.NCLS. Beyaz, gri ve siyah da ad alir. Testler ve onizleme de kullanir. */
+    /** Tek bir rengin (24 bit RGB) adi: 1..Detector.NCLS. Beyaz, gri ve siyah da ad alir. Testler de kullanir. */
     static int classOf(int rgb) {
         int c = Detector.nameOf(rgb);
         return c != 0 ? c : soft(rgb);

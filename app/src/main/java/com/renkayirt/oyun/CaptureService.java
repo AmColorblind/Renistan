@@ -101,9 +101,9 @@ public class CaptureService extends Service {
     private volatile boolean showStats = true;
     private volatile String[] statLines = new String[]{"tarama -", "- tarama/sn", "- kare/sn", "titreme D0 T0", "son -"};
     private volatile int btnScrX, btnScrY, btnScrW, btnScrH; // dugmenin ekrandaki yeri
-    private int statFrames, statScans, statReadN;
-    private long statDetNs, statReadNs, statLastTick;
-    private String lastDet = "-", lastRead = "-";
+    private int statFrames, statScans;
+    private long statDetNs, statLastTick;
+    private String lastDet = "-";
     private String battTempText = ""; // kare/sn satirinin yanindaki pil sicakligi, ornegin " 41.2°"
     private int tempTick;
     // Yakalama durdu mu (baska bir ekran kaydi vb.): kare gelmiyor
@@ -362,7 +362,6 @@ public class CaptureService extends Service {
         statLastTick = now;
         checkLost();
         if (statScans > 0) lastDet = String.format(java.util.Locale.US, "%.1f", statDetNs / 1e6f / statScans);
-        if (statReadN > 0) lastRead = String.format(java.util.Locale.US, "%.1f", statReadNs / 1e6f / statReadN);
         String last = "-";
         int lr = stabilizer.lastReason;
         int lc = stabilizer.lastCls;
@@ -379,9 +378,7 @@ public class CaptureService extends Service {
                 "son " + last};
         statFrames = 0;
         statScans = 0;
-        statReadN = 0;
         statDetNs = 0;
-        statReadNs = 0;
         ui.post(new Runnable() {
             @Override
             public void run() {
@@ -636,7 +633,6 @@ public class CaptureService extends Service {
                 by0 = Math.max(0, (int) (btnScrY * (float) capH / realH) - 1);
                 by1 = Math.min(capH, (int) Math.ceil((btnScrY + btnScrH) * (float) capH / realH) + 1);
             }
-            long tr0 = System.nanoTime();
             int firstRow = photo ? photoDetector.firstRow() : detector.firstRow();
             for (int y = firstRow; y < capH; y++) {
                 ib.position(y * rowInts);
@@ -651,8 +647,6 @@ public class CaptureService extends Service {
             // Ekran degisti mi: son bilinen kareyle karsilastir (kendi simgelerimizin degisen yerleri ve dugme bolgesi haric)
             int nflag = clock.diff(pixels, firstRow, bx0, by0, bx1, by1);
             boolean sceneChanged = nflag > ChangeClock.SCENE_THR;
-            statReadNs += System.nanoTime() - tr0;
-            statReadN++;
             // Ekran degismedi + simgelerimiz oturdu (son 2 taramada degismedi) -> bos yere tarama yapma.
             // Tek istisna: onay bekleyen simge varsa (yeni simge 2 taramada onaylanir) en cok 6 kez daha tara
             boolean skip = !sceneChanged && quietScans >= 2;

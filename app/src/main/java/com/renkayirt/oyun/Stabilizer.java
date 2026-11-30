@@ -34,8 +34,6 @@ final class Stabilizer {
     }
 
     private Probe probe;            // null: eski davranis
-    volatile int heldNow;           // bu taramada tutulan iz sayisi (olcum icin)
-    volatile int heldTotal;         // toplam tutma sayisi (olcum icin)
 
     void setProbe(Probe p) {
         probe = p;
@@ -240,7 +238,6 @@ final class Stabilizer {
 
         // 2c) kanit yok: eslesmeyen onayli iznin cevresi degismediyse iz tutulur (kayip sayilmaz, D ile silinmez)
         boolean[] held = new boolean[nt];
-        heldNow = 0;
         if (probe != null) {
             for (int k = 0; k < nt; k++) {
                 if (used[k]) continue;
@@ -248,8 +245,6 @@ final class Stabilizer {
                 if (t.ball || t.hits < CONFIRM) continue;
                 if (!probe.changedSince(t.x, t.y, t.w, t.h, t.seenAt)) {
                     held[k] = true;
-                    heldNow++;
-                    heldTotal++;
                 }
             }
         }
