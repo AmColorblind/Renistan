@@ -53,7 +53,8 @@ jobs:
       - name: Python paketleri
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq python3-numpy python3-pil python3-scipy
+          sudo apt-get install -y -qq python3-numpy python3-pil python3-scipy tesseract-ocr
+          tesseract --version | head -1
           python3 -c "import numpy, PIL, scipy; print('numpy', numpy.__version__, 'PIL', PIL.__version__, 'scipy', scipy.__version__)"
           python3 tools/emulator-test/emutest.py --selftest
 

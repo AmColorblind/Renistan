@@ -4,16 +4,22 @@
 
 Bir Android emulatorunde eski ve yeni APK'yi ayni sahnede dener:
   temiz sabit sahne, gurultulu (canli) sabit sahne, hareketli top, sahne degisimi.
-Olcum: ekran goruntusu serisinden simge haritasi (sahne ile fark) -> titreme, simge sayisi, oturma suresi;
-islem suresinden CPU. Sonuclar yazi olarak gunluge basilir (CI artefaktlari indirilemiyor); ekran
-goruntuleri kucultulup base64 'IMG:' satirlari olarak yazilir.
+Olcum:
+  - ekran goruntusu serisinden simge haritasi (sahne ile fark): titreme, simge sayisi, sahne degisimi sonrasi oturma suresi,
+  - urunun kendi olcum yazisi (tarama/sn, kare/sn, titreme D/T): her ~1.3 sn'de kirpilip OCR ile okunur ve ortalanir,
+  - islem CPU suresi (/proc/<pid>/stat).
+Sonuclar yazi olarak gunluge basilir (CI artefaktlari indirilemiyor); ekran goruntuleri kucultulup
+base64 'IMG:' satirlari olarak yazilir.
 
 Yerel deneme (adb olmadan, yalniz analiz kodu):  python3 emutest.py --selftest
 """
 import base64
 import io
 import os
+import random
 import re
+import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -21,7 +27,7 @@ import traceback
 import xml.etree.ElementTree as ET
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 PKG = 'com.renkayirt.oyun'
 SAHNE = 'com.renkayirt.sahne'
@@ -30,7 +36,8 @@ APKS = [('ESKI', os.environ.get('APK_ESKI', '/tmp/apks/eski.apk')),
 SAHNE_APK = os.environ.get('APK_SAHNE', '/tmp/apks/sahne.apk')
 CELL = 12          # piksel: simge haritasi hucre boyu
 CELL_MIN_PX = 6    # bir hucre "dolu" sayilmak icin sahneden farkli piksel sayisi
-DIFF_TH = 30       # sahne ile kanal farki esigi
+DIFF_TH = 40       # sahne ile kanal farki esigi (sahnedeki parlak serit +30 ekler: sayilmasin)
+REPEAT = int(os.environ.get("REPEAT", "2"))   # eski/yeni sirasi kac tur tekrarlansin
 T0 = time.time()
 DEADLINE = T0 + 30 * 60
 
@@ -357,68 +364,162 @@ def ticks(pid):
         return None
 
 
-def measure(label, base, mask, args, settle=10, frames=36, budget=45):
-    scene(*args)
-    time.sleep(settle)
-    pid = pid_of(PKG)
-    t0 = ticks(pid)
-    tm0 = time.time()
-    maps = []
-    last = None
-    while len(maps) < frames and time.time() - tm0 < budget:
-        f = grab()
-        if f is None:
-            time.sleep(0.3)
-            continue
-        last = f
-        maps.append(cellmap(f, base, mask))
-    el = time.time() - tm0
-    t1 = ticks(pid)
-    s = summarize(maps)
-    s['sure_sn'] = round(el, 1)
-    s['cpu_yuzde'] = round((t1 - t0) / 100.0 / el * 100.0, 1) if (t0 is not None and t1 is not None and el > 0) else None
-    log('SONUC %s: %s' % (label, ' '.join('%s=%s' % kv for kv in s.items())))
-    emit_crop('hud-' + label.replace(' ', '_'), last, mask)
-    return s, maps
+# ---------------------------------------------------------------- olcum yazisi (HUD) okuma
+
+def hud_boxes(disp):
+    """Urunun yuzen dugmesi: x=%2 genislik, y=%20 yukseklik, boy 52dp, olcum yazisi acikken genislik 2.8 kat."""
+    w, h, dens = disp
+    size = round(52 * dens / 160.0)
+    x0, y0 = round(w * 0.02), round(h * 0.20)
+    text = (x0 + size + 3, y0 + 3, min(w, x0 + round(size * 2.8) - 2), y0 + size - 3)
+    return text
 
 
-def measure_cpu(label, args, settle=6, secs=15):
+def _digits(t):
+    return int(t.replace('O', '0').replace('o', '0').replace('I', '1').replace('l', '1'))
+
+
+def parse_hud(t):
+    t = t.replace('\n', ' ')
+    out = {}
+    m = re.search(r'(\d+(?:\.\d+)?)\s*ms', t)
+    if m:
+        out['ms'] = float(m.group(1))
+    m = re.search(r'(\d+(?:\.\d+)?)\s*tarama\s*/\s*sn', t)
+    if m:
+        out['tsn'] = float(m.group(1))
+    m = re.search(r'(\d+)\s*kare\s*/\s*sn', t)
+    if m:
+        out['ksn'] = int(m.group(1))
+    m = re.search(r'titreme\s*D\s*([0-9OoIl]+)\s*T\s*([0-9OoIl]+)', t)
+    if m:
+        out['D'], out['T'] = _digits(m.group(1)), _digits(m.group(2))
+    return out if ('tsn' in out or 'ksn' in out) else None
+
+
+def ocr_crops(crops):
+    """Kirpilmis olcum yazilarini (ndarray) tesseract ile okur; yoksa bos liste."""
+    if not crops or not shutil.which('tesseract'):
+        return []
+    texts = []
+    tmp = '/tmp/hud_ocr.png'
+    for c in crops:
+        g = ImageOps.invert(Image.fromarray(c).convert('L'))
+        g = g.resize((g.width * 3, g.height * 3), Image.BICUBIC)
+        g = ImageOps.expand(g, border=20, fill=255)
+        g.save(tmp)
+        rc, out, _ = run(['tesseract', tmp, 'stdout', '--psm', '6'], timeout=30)
+        texts.append(out if rc == 0 else '')
+    return texts
+
+
+def hud_summary(texts):
+    rows = [r for r in (parse_hud(t) for t in texts) if r]
+    out = {'hud_ornek': '%d/%d' % (len(rows), len(texts))}
+
+    def col(k):
+        return [r[k] for r in rows if k in r]
+
+    for k, name, nd in (('tsn', 'tarama_sn', 2), ('ksn', 'kare_sn', 1), ('ms', 'tarama_ms', 1)):
+        v = col(k)
+        out[name] = round(sum(v) / len(v), nd) if v else None
+    prod = [r['tsn'] * r['ms'] / 10.0 for r in rows if 'tsn' in r and 'ms' in r]
+    out['tarama_yuku_cekirdek_yuzde'] = round(sum(prod) / len(prod), 1) if prod else None
+    d, t = col('D'), col('T')
+    out['D_artis'] = (d[-1] - d[0]) if d else None
+    out['T_artis'] = (t[-1] - t[0]) if t else None
+    return out
+
+
+def emit_montage(name, crops, cols=2):
+    """Birkac olcum yazisi kirpimini tek resimde alt alta dizip gunluge yazar (OCR'i gozle dogrulamak icin)."""
+    crops = crops[:8]
+    if not crops:
+        return
+    ch, cw = crops[0].shape[:2]
+    rows = (len(crops) + cols - 1) // cols
+    img = np.zeros((rows * ch, cols * cw, 3), np.uint8)
+    for i, c in enumerate(crops):
+        r, k = divmod(i, cols)
+        img[r * ch:(r + 1) * ch, k * cw:(k + 1) * cw] = c
+    emit_crop(name, img, (0, 0, img.shape[1], img.shape[0]), up=1)
+
+
+# ---------------------------------------------------------------- olcum evreleri
+
+def observe(label, base, mask, tbox, args, settle=8, secs=30, hud_every=1.3):
+    """Sahneyi kurar, 'settle' sn bekler, 'secs' sn boyunca ekran goruntusu + olcum yazisi + CPU toplar."""
     scene(*args)
     time.sleep(settle)
     pid = pid_of(PKG)
     t0, tm0 = ticks(pid), time.time()
-    time.sleep(secs)
-    t1, el = ticks(pid), time.time() - tm0
-    cpu = round((t1 - t0) / 100.0 / el * 100.0, 1) if (t0 is not None and t1 is not None) else None
-    log('SONUC %s: sure_sn=%.1f cpu_yuzde=%s' % (label, el, cpu))
-    return {'cpu_yuzde': cpu}
-
-
-def swap_test(label, B2, mask, secs=24):
-    scene(1)
-    time.sleep(6)
-    frames = []
-    tswap = None
-    t_end = time.time() + secs
-    i = 0
-    while time.time() < t_end:
-        if tswap is None and i >= 3:
-            scene(2)
-            tswap = time.time()
+    maps, crops = [], []
+    last_hud = 0.0
+    x0, y0, x1, y1 = tbox
+    while time.time() - tm0 < secs:
         f = grab()
-        if f is not None:
-            frames.append((time.time(), cellmap(f, B2, mask)))
-        i += 1
-    post = [(t, m) for t, m in frames if tswap is not None and t >= tswap]
-    st, k = settle_time(post, tswap) if tswap else (None, None)
-    churn = sum(int((post[j][1] ^ post[j - 1][1]).sum()) for j in range(1, len(post)))
+        if f is None:
+            time.sleep(0.3)
+            continue
+        maps.append(cellmap(f, base, mask))
+        if time.time() - last_hud >= hud_every:
+            last_hud = time.time()
+            crops.append(f[y0:y1, x0:x1].copy())
+    el = time.time() - tm0
+    t1 = ticks(pid)
+    res = summarize(maps)
+    res['sure_sn'] = round(el, 1)
+    res['cpu_yuzde'] = round((t1 - t0) / 100.0 / el * 100.0, 1) if (t0 is not None and t1 is not None and el > 0) else None
+    texts = ocr_crops(crops)
+    res.update(hud_summary(texts))
+    log('SONUC %s: %s' % (label, ' '.join('%s=%s' % kv for kv in res.items())))
+    for i, t in enumerate(texts[:3]):
+        log('  OCR[%d] %r' % (i, t.strip().replace('\n', ' | ')))
+    emit_montage('hud-' + label.replace(' ', '_'), crops)
+    return res
+
+
+def swap_test(label, B, mask, tbox, n=6, win=7.0):
+    """Sahneyi n kez degistirir (1<->2); her seferinde simge haritasinin son haline oturma suresini olcer."""
+    rnd = random.Random(1234)
+    scene(1)
+    time.sleep(8)
+    cur = 1
+    settles, churns, nframes = [], [], []
+    hud_first = None
+    x0, y0, x1, y1 = tbox
+    f0 = grab()
+    crops = [f0[y0:y1, x0:x1].copy()] if f0 is not None else []
+    for i in range(n):
+        tgt = 2 if cur == 1 else 1
+        time.sleep(rnd.uniform(0.0, 0.4))   # ornekleme evresi rastgele olsun (ortalamada yanlilik olmasin)
+        scene(tgt)
+        tswap = time.time()
+        frames = []
+        while time.time() - tswap < win:
+            f = grab()
+            if f is not None:
+                frames.append((time.time(), cellmap(f, B[tgt], mask)))
+        st, k = settle_time(frames, tswap)
+        settles.append(st)
+        nframes.append(len(frames))
+        churns.append(sum(int((frames[j][1] ^ frames[j - 1][1]).sum()) for j in range(1, len(frames))))
+        cur = tgt
+    f1 = grab()
+    if f1 is not None:
+        crops.append(f1[y0:y1, x0:x1].copy())
+    ok = [s for s in settles if s is not None]
     res = {
-        'kare_sonra': len(post),
-        'oturma_sn': st,
-        'son_blob': nblobs(post[-1][1]) if post else None,
-        'son_hucre': int(post[-1][1].sum()) if post else None,
-        'degisim_toplam': churn,
+        'oturma_sn_liste': settles,
+        'oturma_sn_medyan': round(statistics.median(ok), 2) if ok else None,
+        'oturma_sn_ort': round(sum(ok) / len(ok), 2) if ok else None,
+        'oturma_sn_en_kotu': max(ok) if ok else None,
+        'kare_ort': round(sum(nframes) / len(nframes), 1),
+        'degisim_ort': round(sum(churns) / len(churns), 1),
     }
+    texts = ocr_crops(crops)
+    h = hud_summary(texts)
+    res['D_artis'], res['T_artis'] = h.get('D_artis'), h.get('T_artis')
     log('SONUC %s: %s' % (label, ' '.join('%s=%s' % kv for kv in res.items())))
     return res
 
@@ -445,7 +546,7 @@ def crash_log(label):
             log('    ' + l[:200])
 
 
-def test_variant(label, apk, B1, B2, disp, mask):
+def test_variant(label, apk, B1, B2, disp, mask, tbox):
     log('\n##### %s (%s) #####' % (label, apk))
     res = {}
     if not os.path.exists(apk):
@@ -472,13 +573,13 @@ def test_variant(label, apk, B1, B2, disp, mask):
     time.sleep(5)
     overlay_info()
     emit_image('%s-ilk' % label, grab_png())
-    res['temiz'], _ = measure('%s temiz-sabit' % label, B1, mask, (1, False, False), settle=10, frames=36)
+    res['temiz'] = observe('%s temiz-sabit' % label, B1, mask, tbox, (1, False, False), settle=8, secs=30)
     emit_image('%s-temiz' % label, grab_png())
-    res['gurultulu'], _ = measure('%s gurultulu-sabit' % label, B1, mask, (1, True, False), settle=8, frames=36)
+    res['gurultulu'] = observe('%s gurultulu-sabit' % label, B1, mask, tbox, (1, True, False), settle=6, secs=30)
     emit_image('%s-gurultulu' % label, grab_png())
-    res['hareketli_cpu'] = measure_cpu('%s hareketli-top' % label, (1, False, True))
-    res['bos_cpu'] = measure_cpu('%s bosta(temiz sabit)' % label, (1, False, False), settle=8, secs=20)
-    res['swap'] = swap_test('%s sahne-degisimi' % label, B2, mask)
+    res['hareket'] = observe('%s hareketli-serit' % label, B1, mask, tbox, (1, False, True), settle=6, secs=40)
+    emit_image('%s-hareket' % label, grab_png())
+    res['swap'] = swap_test('%s sahne-degisimi' % label, {1: B1, 2: B2}, mask, tbox)
     emit_image('%s-swap' % label, grab_png())
     log(sh('dumpsys meminfo %s | grep -E "TOTAL|Java Heap|Native Heap"' % PKG)[:600])
     crash_log(label)
@@ -545,7 +646,52 @@ def selftest():
     # maske
     mk = hud_mask((720, 1280, 320))
     assert mk[0] == 0 and mk[1] == 232 and mk[2] > 14 + 120, mk
+    # olcum yazisi ayristirma (OCR bazen 0 yerine O okur)
+    p = parse_hud('tarama 25.4 ms\n2.0 tarama/sn\n5 kare/sn 25.0\u00b0\ntitreme DO T12\nson -')
+    assert p == {'ms': 25.4, 'tsn': 2.0, 'ksn': 5, 'D': 0, 'T': 12}, p
+    assert parse_hud('bos metin') is None
+    hs = hud_summary(['tarama 21.8 ms\n0.0 tarama/sn\n4 kare/sn\ntitreme D0 T1', 'tarama 21.8 ms\n1.0 tarama/sn\n6 kare/sn\ntitreme D0 T4'])
+    assert hs['tarama_sn'] == 0.5 and hs['kare_sn'] == 5.0 and hs['T_artis'] == 3 and hs['D_artis'] == 0, hs
+    assert hs['tarama_yuku_cekirdek_yuzde'] == 1.1, hs   # (0*21.8/10 + 1*21.8/10) / 2
+    tb = hud_boxes((720, 1280, 320))
+    assert tb == (14 + 104 + 3, 256 + 3, 14 + round(104 * 2.8) - 2, 256 + 104 - 3), tb
+    # tablo duzlestirme
+    r = {'baslatma': True, 'temiz': {'degisen_cift': '0/35', 'cpu_yuzde': 1.5}, 'swap': {'oturma_sn_medyan': 0.6}}
+    fl = dict(flat(r))
+    assert fl['temiz.cpu_yuzde'] == 1.5 and fl['swap.oturma_sn_medyan'] == 0.6 and fl['hareket.cpu_yuzde'] is None, fl
     log('SELFTEST TAMAM')
+
+
+def flat(r):
+    """Bir surumun sonuc sozlugunu (anahtar, deger) listesine duzlestirir."""
+    rows = [('baslatma', r.get('baslatma'))]
+    for ph, keys in (
+            ('temiz', ('degisen_cift', 'farkli_harita', 'simge_hucre', 'cpu_yuzde', 'tarama_sn', 'tarama_ms',
+                       'tarama_yuku_cekirdek_yuzde', 'kare_sn', 'D_artis', 'T_artis')),
+            ('gurultulu', ('degisen_cift', 'farkli_harita', 'cpu_yuzde', 'tarama_sn', 'tarama_ms',
+                           'tarama_yuku_cekirdek_yuzde', 'kare_sn', 'D_artis', 'T_artis')),
+            ('hareket', ('degisen_cift', 'farkli_harita', 'degisim_toplam', 'cpu_yuzde', 'tarama_sn', 'tarama_ms',
+                         'tarama_yuku_cekirdek_yuzde', 'kare_sn', 'D_artis', 'T_artis')),
+            ('swap', ('oturma_sn_medyan', 'oturma_sn_ort', 'oturma_sn_en_kotu', 'degisim_ort', 'D_artis', 'T_artis'))):
+        d = r.get(ph) or {}
+        for k in keys:
+            rows.append(('%s.%s' % (ph, k), d.get(k)))
+    return rows
+
+
+def print_table(allres):
+    labels = list(allres.keys())
+    if not labels:
+        return
+    log('\n=== KARSILASTIRMA ===')
+    tables = [dict(flat(allres[l])) for l in labels]
+    keys = [k for k, _ in flat(allres[labels[0]])]
+    log('%-34s' % 'olcum' + ''.join('%-14s' % l for l in labels))
+    for k in keys:
+        log('%-34s' % k + ''.join('%-14s' % str(t.get(k)) for t in tables))
+    log('\n=== HAM OZET ===')
+    for l in labels:
+        log(l, allres[l])
 
 
 def main():
@@ -569,7 +715,9 @@ def main():
     log('gezinme modu:', sh('settings get secure navigation_mode'))
     disp = display_info()
     mask = hud_mask(disp)
-    log('ekran (w,h,dpi)=%s dugme maskesi=%s' % (disp, mask))
+    tbox = hud_boxes(disp)
+    log('ekran (w,h,dpi)=%s dugme maskesi=%s olcum yazisi kutusu=%s' % (disp, mask, tbox))
+    log('tesseract:', shutil.which('tesseract'), '| tekrar turu:', REPEAT)
     log(adb('install', '-r', SAHNE_APK, timeout=180))
 
     scene(1)
@@ -589,14 +737,17 @@ def main():
     emit_image('sahne-2', B2)
 
     allres = {}
-    for label, apk in APKS:
-        try:
-            allres[label] = test_variant(label, apk, B1, B2, disp, mask)
-        except Exception:  # noqa
-            log('HATA %s:\n%s' % (label, traceback.format_exc()))
-    log('\n=== OZET ===')
-    for label, r in allres.items():
-        log(label, r)
+    for rnd in range(1, REPEAT + 1):
+        for name, apk in APKS:
+            label = '%s%d' % (name, rnd)
+            if time.time() > DEADLINE:
+                log('SURE DOLDU: %s atlandi' % label)
+                continue
+            try:
+                allres[label] = test_variant(label, apk, B1, B2, disp, mask, tbox)
+            except Exception:  # noqa
+                log('HATA %s:\n%s' % (label, traceback.format_exc()))
+    print_table(allres)
     log('BITTI (%.0f sn)' % (time.time() - T0))
 
 

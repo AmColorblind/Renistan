@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
@@ -13,7 +15,7 @@ import android.view.WindowManager;
  * Emulator testi icin sahne: duz renkli kareler, kucuk daireler, hareketli top.
  * Urun APK'sinin parcasi degildir. Sekiller ve renkler kendi uretimimizdir (telifsiz).
  * Intent ekleri: varyant (1 ya da 2: yerlesim), gurultu (arka plan hafifce nefes alir: canli ekran),
- * hareket (bir top saga sola gider).
+ * hareket (alttaki kucuk karelerin uzerinden hafif parlak bir serit saga sola gider: oyunlardaki canli ogeler gibi).
  */
 public class SahneActivity extends Activity {
     private SahneView view;
@@ -58,12 +60,15 @@ public class SahneActivity extends Activity {
                 0xFFDD00, 0xFF8C00, 0xFF786E, 0xE6191E, 0xFFA0FF, 0x8C28C8, 0x1E5AFF, 0x78E6FA, 0x146E32, 0x28C83C,
                 0xB4E614, 0x00C896, 0xE614AA, 0x96552D, 0x141E78, 0xBEA0FF, 0x8C96FF, 0x96EBAA, 0xFFF0A0, 0xFFC396};
         private final Paint p = new Paint();
+        private final Paint add = new Paint();
         private int varyant = 1;
         private boolean gurultu;
         private boolean hareket;
 
         SahneView(Activity a) {
             super(a);
+            add.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
+            add.setColor(0xFF1E1E1E); // her kanala +30
         }
 
         void ayarla(int v, boolean g, boolean h) {
@@ -102,18 +107,21 @@ public class SahneActivity extends Activity {
                 }
             }
 
-            // altta 6 kucuk kare
+            // altta iki sira kucuk kare: ustteki rahat boyda, alttaki taramanin alt sinirina yakin (kenara duyarli)
             float q = 0.07f * w;
+            float q2 = 0.062f * w;
             for (int i = 0; i < 6; i++) {
                 p.setColor(0xFF000000 | RENK[(i * 3 + kay) % RENK.length]);
                 float x = w * (0.12f + 0.13f * i) + (varyant == 2 ? 0.02f * w : 0f);
                 c.drawRect(x, 0.885f * h, x + q, 0.885f * h + q, p);
+                p.setColor(0xFF000000 | RENK[(i * 3 + 5 + kay) % RENK.length]);
+                float x2 = w * (0.15f + 0.13f * i) + (varyant == 2 ? 0.02f * w : 0f);
+                c.drawRect(x2, 0.935f * h, x2 + q2, 0.935f * h + q2, p);
             }
 
-            if (hareket) { // saga sola giden top
-                float bx = w * (0.5f + 0.35f * (float) Math.sin(t * 2.0 * Math.PI / 4000.0));
-                p.setColor(0xFF000000 | RENK[3]);
-                c.drawCircle(bx, 0.955f * h, 0.04f * w, p);
+            if (hareket) { // iki sirayi da kesen, her kanala +30 ekleyen dar serit saga sola gider
+                float bx = w * (0.5f + 0.42f * (float) Math.sin(t * 2.0 * Math.PI / 16000.0));
+                c.drawRect(bx, 0.875f * h, bx + 0.034f * w, 0.975f * h, add);
             }
             if (gurultu || hareket) postInvalidateOnAnimation();
         }
