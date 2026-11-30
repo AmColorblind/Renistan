@@ -1,0 +1,68 @@
+name: Emulator testi
+
+# Urun APK'sina bir sey eklemez. Ayri bir sahne uygulamasi + emulator ile eski ve yeni surumu karsilastirir.
+# Sonuclar yazi olarak is gunlugune basilir (tools/emulator-test/README.md).
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/emulator-test/**'
+      - '.github/workflows/emulator-test.yml'
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android lisanslari
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: APK derle (yeni = bu surum, eski = 8639e7c, sahne)
+        run: |
+          mkdir -p /tmp/apks
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/*.apk /tmp/apks/yeni.apk
+          git worktree add /tmp/eski 8639e7c
+          (cd /tmp/eski && gradle assembleDebug --no-daemon)
+          cp /tmp/eski/app/build/outputs/apk/debug/*.apk /tmp/apks/eski.apk
+          (cd tools/emulator-test/sahne && gradle assembleDebug --no-daemon)
+          cp tools/emulator-test/sahne/app/build/outputs/apk/debug/*.apk /tmp/apks/sahne.apk
+          ls -la /tmp/apks
+          git log --oneline -1
+
+      - name: KVM izni
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Python paketleri
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-numpy python3-pil python3-scipy
+          python3 -c "import numpy, PIL, scipy; print('numpy', numpy.__version__, 'PIL', PIL.__version__, 'scipy', scipy.__version__)"
+          python3 tools/emulator-test/emutest.py --selftest
+
+      - name: Emulatorde test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel
+          disable-animations: true
+          script: python3 tools/emulator-test/emutest.py
