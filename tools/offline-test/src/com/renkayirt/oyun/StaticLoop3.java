@@ -34,6 +34,11 @@ import java.util.List;
  *   gate=0 / clear=0 (ya da NOGATE / NOCLEAR ortam degiskeni): ekran oturma kapisini / buyuk degisimde silmeyi kapat
  *   plaka      : koyu plaka stili; extras: eksik/fazla ogelerin listesi; v: her tarama; sum: ozet; watch=x,y,r: bir bolgeyi izle
  *   dump=onek  : sahne/kare PNG'lerini yaz
+ *   frames=DIZIN fps=N : hareketli icerik (video / kaydirma): DIZINdeki 360 px genisligindeki kareler ada gore sirali; yapay saatte s. islenen kare
+ *                kaynakta round(s*fms*fps/1000). Kaynak kare sayisi >= tarama*fms*fps/1000 olmali (yetmezse son kare tekrarlanir = sahte "durgun" sonuc).
+ *                Cikti "HAREKET ..." satiri: renk-uyumu (simge altindaki renk simgenin adiyla ayni mi; yalniz foto), tavan, gorunen simge sayisi, vb.
+ *   valid      : (frames= ile, foto) altindaki rengi uymayan simgeler gizli sayilir (karelik dogrulama prototipi)
+ *   vid=DIZIN  : (frames= ile) simgeli kareleri f0000.png ... olarak yaz (ffmpeg ile videoya cevrilir)
  * Cikti: son satir ozet: ilk/son/temiz = ilk gosterilen, son gosterilen, simgesiz ekranin dogru sayisi; fazla/eksik = temizden fark;
  *   tarama/atlanan; degisim = onaydan sonra gosterilen listenin kac kez degistigi; titreyen a/b; D/T = sinif degisimi / iz kaybi sayaci.
  * Gercek oyun ekran goruntuleri depoya KONMAZ (telif): yalniz kendi uretilmis sahneler (tools/emulator-test/make_scene.py).
@@ -145,6 +150,17 @@ public class StaticLoop3 {
         return sb.length() == 0 ? "-" : sb.toString().trim();
     }
 
+    /** Simgenin altindaki 3x3 karenin (4 px'lik) kacinin rengi simgenin sinifiyla ayni (yalniz PhotoDetector.vote, yansima ile). */
+    static int onColour(java.lang.reflect.Method vm, PhotoDetector p, int[] sc, float x, float y, int cls, int y0) throws Exception {
+        int ok = 0;
+        for (int dj = -1; dj <= 1; dj++) for (int di = -1; di <= 1; di++) {
+            int ci = (int) (x / 4) + di, cj = (int) ((y - y0) / 4) + dj;
+            if (ci < 0 || cj < 0 || ci >= W / 4 || cj >= (H - y0) / 4) continue;
+            if (((Integer) vm.invoke(p, sc, ci * 4, y0 + cj * 4)).intValue() == cls) ok++;
+        }
+        return ok;
+    }
+
     public static void main(String[] a) throws Exception {
         String path = a[0];
         boolean photo = a[1].equals("photo");
@@ -159,8 +175,13 @@ public class StaticLoop3 {
         boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
         float wx0 = -1, wy0 = -1, wr0 = 0; boolean gateOn = System.getenv("NOGATE") == null, clearOn = System.getenv("NOCLEAR") == null;
         String dump = null; String scene2 = null, erase = null, swap = null, fill = null; int at = -1, shiftDy = 0, fade = 0; long winOpt = -1;
+        String framesDir = null, vidDir = null; double srcFps = 30; boolean validOpt = false;
         for (int i = 7; i < a.length; i++) {
             if (a[i].equals("plaka")) PLATE = true;
+            else if (a[i].startsWith("frames=")) framesDir = a[i].substring(7);
+            else if (a[i].startsWith("fps=")) srcFps = Double.parseDouble(a[i].substring(4));
+            else if (a[i].startsWith("vid=")) vidDir = a[i].substring(4);
+            else if (a[i].equals("valid")) validOpt = true;
             else if (a[i].equals("v")) verbose = true;
             else if (a[i].equals("noise")) noise = true;
             else if (a[i].equals("anim")) anim = true;
@@ -194,9 +215,33 @@ public class StaticLoop3 {
         final boolean useSkip = mod.startsWith("skip");
         final boolean useGate = mod.equals("hold3") || mod.equals("skip3");
         final float wx = wx0, wy = wy0, wr = wr0;
+        // Hareketli icerik (video / kaydirma): frames=DIZIN (360 px genislikte, ada gore sirali kareler), fps=kaynak kare hizi.
+        // Yapay saatte s. islenen kare, kaynakta round(s * fms * fps / 1000). Her adimda ekranda gorunen simgeler o karenin temiz tespitiyle
+        // karsilastirilir (dogruluk / kapsama / konum sapmasi). vid=DIZIN: simgeli kareleri PNG olarak yazar (ffmpeg ile videoya cevrilir).
+        String[] frameFiles = null;
+        if (framesDir != null) {
+            File[] fl0 = new File(framesDir).listFiles();
+            java.util.ArrayList<String> fn = new java.util.ArrayList<String>();
+            if (fl0 != null) for (File f0 : fl0) { String nm = f0.getName().toLowerCase(); if (nm.endsWith(".png") || nm.endsWith(".jpg")) fn.add(f0.getPath()); }
+            java.util.Collections.sort(fn);
+            if (fn.isEmpty()) throw new IllegalArgumentException("frames= dizininde kare yok: " + framesDir);
+            frameFiles = fn.toArray(new String[0]);
+            path = frameFiles[0];
+        }
+        if (vidDir != null) new File(vidDir).mkdirs();
         int[] scene = load(path);
         Detector det = new Detector(W, H);
         PhotoDetector pd = new PhotoDetector(W, H);
+        Detector mdet = new Detector(W, H);
+        mdet.setSymbolDiscs(new float[0], 0);
+        PhotoDetector mpd = new PhotoDetector(W, H);
+        mpd.setSymbolDiscs(new float[0], 0);
+        mpd.setIgnoreRect(bx0, by0, bx1, by1);
+        long mIter = 0, mShown = 0, mShownOk = 0, mClean = 0, mCleanOk = 0, mDistN = 0, scanNs = 0, scanN = 0; double mDistSum = 0;
+        long mLab = 0, mLabOk = 0, mRef = 0, mRefOk = 0;
+        long visChanges = 0; String prevVisKey = null;
+        java.lang.reflect.Method voteM = null;
+        if (frameFiles != null && photo) { voteM = PhotoDetector.class.getDeclaredMethod("vote", int[].class, int.class, int.class); voteM.setAccessible(true); }
         int[] sceneB = scene;
         if (at >= 0) {
             if (scene2 != null) sceneB = load(scene2);
@@ -249,6 +294,41 @@ public class StaticLoop3 {
         ArrayList<List<Detector.Item>> hist = new ArrayList<List<Detector.Item>>(); // her karenin basindaki cizili liste (fl=N icin)
         for (int s = 0; s < n; s++) {
             int[] sc = (at >= 0 && s >= at) ? sceneB : scene;
+            if (frameFiles != null) {
+                int fi = (int) Math.min(frameFiles.length - 1, Math.round(s * fms * srcFps / 1000.0));
+                sc = load0(frameFiles[fi]); // onbellege alinmaz: uzun kayitlarda bellek dolmasin
+                if (s >= 6) { // gorunen simgeler (shown) bu karenin icerigine uyuyor mu?
+                    List<Detector.Item> cs = photo ? mpd.detect(sc, dens) : mdet.detect(sc);
+                    mIter++;
+                    mShown += shown.size();
+                    mClean += cs.size();
+                    for (Detector.Item it : shown) {
+                        for (Detector.Item c : cs) if (c.cls == it.cls && Math.hypot(c.x - it.x, c.y - it.y) <= Math.max(5f, 0.5f * Math.min(c.w, c.h))) { mShownOk++; break; }
+                    }
+                    for (Detector.Item c : cs) {
+                        double best = 1e9;
+                        for (Detector.Item it : shown) if (it.cls == c.cls) best = Math.min(best, Math.hypot(c.x - it.x, c.y - it.y));
+                        if (best <= Math.max(5f, 0.5f * Math.min(c.w, c.h))) mCleanOk++;
+                        if (best < 60) { mDistSum += best; mDistN++; }
+                    }
+                    if (voteM != null) { // renk uyumu: simge altindaki renk simgenin adiyla ayni mi (tavan: temiz tespitin kendi simgeleri)
+                        int fr = pd.firstRow();
+                        // valid: her karede simgenin altindaki renk hala simgenin adiysa gorunur, degilse gizli (ucuz dogrulama)
+                        StringBuilder vk = new StringBuilder();
+                        for (Detector.Item it : shown) {
+                            boolean okc = onColour(voteM, mpd, sc, it.x, it.y, it.cls, fr) >= 3;
+                            if (validOpt && !okc) continue;
+                            mLab++; if (okc) mLabOk++;
+                            vk.append(it.cls).append('@').append(Math.round(it.x)).append(',').append(Math.round(it.y)).append(';');
+                        }
+                        String key = vk.toString();
+                        if (prevVisKey != null && !key.equals(prevVisKey)) visChanges++;
+                        prevVisKey = key;
+                        for (Detector.Item c : cs) { mRef++; if (onColour(voteM, mpd, sc, c.x, c.y, c.cls, fr) >= 3) mRefOk++; }
+                    }
+                }
+                if (vidDir != null) savePng(vidDir + String.format("/f%04d.png", s), overlayOn(sc, shown));
+            }
             if (fade > 0 && at >= 0 && s >= at && s < at + fade) {
                 float tt = (s - at + 1f) / (fade + 1f);
                 int[] bl = new int[W * H];
@@ -342,6 +422,7 @@ public class StaticLoop3 {
             System.arraycopy(discsA, 0, all, 0, discsA.length);
             System.arraycopy(discsB, 0, all, discsA.length, discsB.length);
             List<Detector.Item> raw;
+            long tScan0 = System.nanoTime();
             if (photo) {
                 pd.setSymbolDiscs(all, all.length / DISC);
                 pd.setIgnoreRect(bx0, by0, bx1, by1);
@@ -350,6 +431,7 @@ public class StaticLoop3 {
                 det.setSymbolDiscs(all, all.length / DISC);
                 raw = det.detect(frame);
             }
+            scanNs += System.nanoTime() - tScan0; scanN++;
             if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;
             if (wr > 0) {
                 StringBuilder wb = new StringBuilder();
@@ -426,6 +508,19 @@ public class StaticLoop3 {
         int extra = 0, missing = 0;
         for (Detector.Item it : shown) { boolean ok = false; for (Detector.Item c : clean) if (c.cls == it.cls && Math.hypot(c.x - it.x, c.y - it.y) <= Math.max(5f, 0.5f * Math.min(c.w, c.h))) { ok = true; break; } if (!ok) extra++; }
         for (Detector.Item c : clean) { boolean ok = false; for (Detector.Item it : shown) if (c.cls == it.cls && Math.hypot(c.x - it.x, c.y - it.y) <= Math.max(5f, 0.5f * Math.min(c.w, c.h))) { ok = true; break; } if (!ok) missing++; }
+        if (frameFiles != null) {
+            // Hareketli icerik ozeti. dogruluk = ekrandaki simgelerin kacı o karenin icerigiyle uyusuyor; kapsama = karedeki renk alanlarinin
+            // kaci bir simgeyle kapli; sapma = simge ile ayni sinifin gercek yeri arasindaki ort. uzaklik (piksel, 360 px genislikte).
+            // guncelleme/sn = simge listesinin yeniden cizilme sikligi (az = sakin, cok = titrek).
+            double secs = n * fms / 1000.0;
+            System.out.println(String.format("HAREKET %-12s %-5s fms=%d fps=%.0f | adim=%d tarama=%d atlanan=%d | guncelleme/sn=%.1f | dogruluk=%.0f%% kapsama=%.0f%% sapma=%.1fpx | simge/kare=%.1f temiz/kare=%.1f | renk-uyumu=%.0f%% (tavan %.0f%%) gorunen=%.1f/kare gorunen-degisim/sn=%.1f%s | tarama=%.2fms (JVM)",
+                    new File(framesDir).getName(), photo ? "foto" + dens : "basit", fms, srcFps, n, scans, skipped, changes / Math.max(0.001, secs),
+                    mShown == 0 ? 0.0 : 100.0 * mShownOk / mShown, mClean == 0 ? 0.0 : 100.0 * mCleanOk / mClean, mDistN == 0 ? 0.0 : mDistSum / mDistN,
+                    mIter == 0 ? 0.0 : mShown / (double) mIter, mIter == 0 ? 0.0 : mClean / (double) mIter,
+                    mLab == 0 ? 0.0 : 100.0 * mLabOk / mLab, mRef == 0 ? 0.0 : 100.0 * mRefOk / mRef,
+                    mIter == 0 ? 0.0 : mLab / (double) mIter, visChanges / Math.max(0.001, secs), validOpt ? " [valid]" : "", scanN == 0 ? 0.0 : scanNs / 1e6 / scanN));
+            return;
+        }
         System.out.println(String.format("%-22s %-5s mod=%-4s | ilk=%2d son=%2d temiz=%2d fazla=%2d eksik=%2d | tarama=%3d atlanan=%3d | degisim=%3d titreyen=%2d/%2d | D=%d T=%d tutma=%d diff=%.2fms",
                 new File(path).getName().replace(".jpg", ""), photo ? "foto" + dens : "basit", mod, shownAtConfirm, shown.size(), clean.size(), extra, missing, scans, skipped, changes, flick, clus.size(), st.flickD, st.flickT, 0, diffN == 0 ? 0.0 : diffNs / 1e6 / diffN));
     }
