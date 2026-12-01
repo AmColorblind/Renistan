@@ -146,7 +146,9 @@ public final class Detector {
      * Kaba sinif 0 ise soluk/koyu/ozel tonlari arar. Sonuc kaba sinifla ayni olabilir.
      */
     static byte refine(byte base, float hue, float s, float v) {
-        if (v >= 0.33f && hue >= 6 && hue <= 27 && s >= 0.45f && s <= 0.8f) return BROWN; // turuncudan ayri
+        // Kahverengi koyu turuncudur: parlak (v >= 0.82) renk kahve sayilmaz. Somon (hue ~4-7) 6 derece sinirinin hemen yaninda
+        // oldugundan ekranin renk dagilimi (genis renk alani) hafifce kaydirinca Somon -> KAH olup ayni daire iki etiket aliyordu.
+        if (v >= 0.33f && v < 0.82f && hue >= 6 && hue <= 27 && s >= 0.45f && s <= 0.8f) return BROWN; // turuncudan ayri
         switch (base) {
             case BLUE: return (byte) (v < 0.6f ? NAVY : BLUE);
             case PURPLE: return (byte) (v < 0.6f ? DKPURPLE : PURPLE);

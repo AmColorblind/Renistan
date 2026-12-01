@@ -13,6 +13,7 @@ TMP=$(mktemp)
 {
 echo "### BITISIK KAROLAR (sentetik: golgeli alt kenar komsu karoya yapismamali; her karo tam bir simge ve dogru sinif)"
 java -cp "$CP" com.renkayirt.oyun.TileMergeCheck 2>&1 | grep -v "Picked up"
+java -cp "$CP" com.renkayirt.oyun.RepColourCheck 2>&1 | grep -v "Picked up"
 echo "### STATIK (120 tarama, gurultu var; yansima gecikmesi: lag=0/1 ve fl=2/4 kare)"
 for lg in lag=0 lag=1 fl=2 fl=4; do
   echo "-- $lg"
@@ -47,6 +48,7 @@ while IFS= read -r l; do
       [ "$d" != "0" ] && bad="$bad [D=$d: ${l:0:24}]"
       [ "$tt" != "0" ] && bad="$bad [T=$tt: ${l:0:24}]" ;;
     *"karo-birlesme: KALDI"*) bad="$bad [karo-birlesme]" ;;
+    *"renk-tutarlilik: KALDI"*) bad="$bad [renk-tutarlilik]" ;;
     *"+40:"*)
       end=$(echo "$l" | sed -E 's/.*\+40:([0-9]+\/[0-9]+).*/\1/')
       [ "$end" != "0/0" ] && bad="$bad [gecis-sonu=$end]" ;;
