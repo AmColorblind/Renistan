@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ad: 'g-dcc8c7a-fark',       ref: 'dcc8c7a', yama: 'hic',   faz: 'L', boyut: '720x1280', yogunluk: '320', deadline: '40' }
-          - { ad: 'h-f4b9551-fark',       ref: 'f4b9551', yama: 'hic',   faz: 'L', boyut: '720x1280', yogunluk: '320', deadline: '40' }
-          - { ad: 'i-f4b9551-sekil-fark', ref: 'f4b9551', yama: 'sekil', faz: 'L', boyut: '720x1280', yogunluk: '320', deadline: '40' }
+          - { ad: 'k-9aa98b7-det',    ref: '9aa98b7', yama: 'hic',   faz: 'L', boyut: '720x1280', yogunluk: '320', deadline: '40' }
+          - { ad: 'l-f4b9551-det',    ref: 'f4b9551', yama: 'hic',   faz: 'L', boyut: '720x1280', yogunluk: '320', deadline: '40' }
+          - { ad: 'm-f4b9551-yok-det', ref: 'f4b9551', yama: 'yok',   faz: 'L', boyut: '720x1280', yogunluk: '320', deadline: '40' }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,6 +65,7 @@ jobs:
             python3 tools/emulator-test/patch_variant.py ${{ matrix.yama }} /tmp/v/app/src/main/java/com/renkayirt/oyun/SymbolPainter.java
           fi
           python3 tools/emulator-test/patch_diag.py /tmp/v/app/src/main/java/com/renkayirt/oyun/CaptureService.java
+          python3 tools/emulator-test/patch_diag_det.py /tmp/v/app/src/main/java/com/renkayirt/oyun/Detector.java
           (cd /tmp/v && gradle assembleDebug --no-daemon)
           cp /tmp/v/app/build/outputs/apk/debug/*.apk /tmp/apks/yenidiag.apk
           cp /tmp/apks/yenidiag.apk /tmp/apks/yeni.apk
@@ -91,5 +92,5 @@ jobs:
           YOGUNLUK: ${{ matrix.yogunluk }}
           DEADLINE_MIN: ${{ matrix.deadline }}
           F_SADECE_YENI: '1'
-          UZUN_PENCERE: '3'
-          RADIAG_COK: '400'
+          UZUN_PENCERE: '2'
+          RADIAG_COK: '1500'
