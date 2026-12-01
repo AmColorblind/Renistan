@@ -14,6 +14,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -67,8 +70,17 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Secim yapilinca haber verir (sira: 0'dan baslar). */
+    private interface Pick {
+        void picked(int index);
+    }
+
     /** Tek secimli liste: kayitli deger SharedPreferences'ta key ile durur, dugme kimlikleri base + sira. */
-    private void addRadios(LinearLayout parent, String[] names, final String key, final int base, int def) {
+    private void addRadios(LinearLayout parent, String[] names, String key, int base, int def) {
+        addRadios(parent, names, key, base, def, null);
+    }
+
+    private void addRadios(LinearLayout parent, String[] names, final String key, final int base, int def, final Pick pick) {
         RadioGroup g = new RadioGroup(this);
         int cur = prefs.getInt(key, def);
         for (int i = 0; i < names.length; i++) {
@@ -84,10 +96,61 @@ public class MainActivity extends Activity {
             public void onCheckedChanged(RadioGroup group, int id) {
                 prefs.edit().putInt(key, id - base).apply();
                 refreshViews();
+                if (pick != null) pick.picked(id - base);
             }
         });
         parent.addView(g);
     }
+
+    /** Gri aciklama: varsayilan olarak tek satir; "daha fazla"ya dokununca tamami acilir, "daha az" ile kapanir. */
+    private final class Info {
+        final TextView view;
+        private String shortText;
+        private String longText;
+        private boolean open;
+
+        Info(LinearLayout parent, String shortText, String longText) {
+            view = new TextView(MainActivity.this);
+            view.setTextSize(13);
+            view.setTextColor(0xFFB0B0B0);
+            view.setPadding(0, dp(2), 0, dp(8));
+            view.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    open = !open;
+                    render();
+                }
+            });
+            parent.addView(view);
+            set(shortText, longText);
+        }
+
+        /** Metni degistirir (ornegin mod degisince); acik/kapali durumu korunur. */
+        void set(String shortText, String longText) {
+            this.shortText = shortText;
+            this.longText = longText;
+            render();
+        }
+
+        private void render() {
+            SpannableStringBuilder b = new SpannableStringBuilder(open ? longText : shortText);
+            int from = b.length();
+            b.append(open ? "  daha az" : "  daha fazla");
+            b.setSpan(new ForegroundColorSpan(0xFF8AB4F8), from, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            view.setText(b);
+        }
+    }
+
+    // Mod aciklamalari: kisa (tek satir) ve uzun ("daha fazla")
+    private static final String BASIT_SHORT = "Net, düz renkler: bulmaca, düğme, sade ekran.";
+    private static final String BASIT_LONG = "Basit: ekrandaki düz renkli kutu, düğme ve şekillerin üstüne simge koyar. "
+            + "Hızı sabittir (saniyede yaklaşık 6 tarama). Ekran değişmiyorsa taramayı atlar.";
+    private static final String KARMASIK_SHORT = "İç içe renkler: fotoğraf, video, galeri.";
+    private static final String KARMASIK_LONG = "Karmaşık: büyük renk alanlarının ortasına simge koyar (beyaz, gri ve siyah dahil). "
+            + "Gölgeli koyu bölgeler kendi adını almaz, yanındaki ana renge katılır "
+            + "(ör. kırmızı topun koyu kenarı da Kırmızı olur). "
+            + "Ekranın 2/3'ünden fazlasını tek renk kaplarsa o renk sağ üst köşedeki kutuda gösterilir. "
+            + "Çok hızlı kayan görüntüde simgeler geç gelebilir ya da bir süre eski yerde kalabilir.";
 
     private Button button(LinearLayout parent, String s, View.OnClickListener l) {
         Button b = new Button(this);
@@ -110,11 +173,14 @@ public class MainActivity extends Activity {
         sv.addView(root);
 
         label(root, "RenkAyırt Oyun", 26, true);
-        label(root, "Ekrandaki renklerin üstüne 3 harfli renk kısaltması (ya da sayı) koyar. "
+        Info intro = new Info(root, "Ekrandaki renklerin üstüne 3 harfli kısaltma koyar. Önce 1., sonra 2. adım.",
+                "Ekrandaki renklerin üstüne 3 harfli renk kısaltması (ya da sayı) koyar. "
                 + "Önce 1. adımı yap, sonra 2. adımla başlat, sonra oyuna geç. "
                 + "Ekranda çıkan yuvarlak ON/OFF düğmesine dokunarak simgeleri açıp kapatırsın. "
                 + "Düğmeyi basılı tutarsan bu ekran açılır, sürüklersen yerini değiştirirsin. "
-                + "Uygulamayı son uygulamalar listesinden kaydırarak kapatırsan simgeler ve düğme de kapanır.", 15, false);
+                + "Uygulamayı son uygulamalar listesinden kaydırarak kapatırsan simgeler ve düğme de kapanır.");
+        intro.view.setTextSize(15);
+        intro.view.setTextColor(0xFFFFFFFF);
 
         status = label(root, "", 16, true);
 
@@ -199,51 +265,57 @@ public class MainActivity extends Activity {
         label(root, "Simge zemini", 18, true);
         addRadios(root, new String[]{"Çerçeve (açık simge, siyah kenarlık)", "Sarı plaka (sarı zemine siyah simge)"},
                 "zemin", 500, 0);
-        TextView plateInfo = label(root, "Çerçeve: koyu renklerde çok net. Sarı plaka: sarı zemine siyah yazı; "
+        new Info(root, "Sarı plaka her renkte net okunur.",
+                "Çerçeve: koyu renklerde çok net. Sarı plaka: sarı zemine siyah yazı; "
                 + "açık ya da koyu her renkte net okunur (sarı, renk körlerinin de iyi seçtiği bir renktir). "
-                + "En alttaki simge listesinde ikisini de görebilirsin.", 13, false);
-        plateInfo.setTextColor(0xFFB0B0B0);
+                + "En alttaki simge listesinde ikisini de görebilirsin.");
 
+        // Mod: Basit (net, düz renkler) ya da Karmaşık (iç içe renkler, video). Yoğunluk ve hız yalnız Karmaşık'ta görünür;
+        // Basit'in hızı sabittir (CaptureService.GAP_BASE_MS).
         label(root, "Mod", 18, true);
-        addRadios(root, new String[]{"Basit (oyun, düğme, sade ekran)",
-                "Fotoğraf / karmaşık ekran (fotoğraf, video, galeri)"}, "mod", 300, 0);
-        TextView modeInfo = label(root, "Basit: şimdiki gibi, sık tarar. "
-                + "Fotoğraf: büyük renk alanlarının ortasına simge koyar (beyaz, gri ve siyah dahil), 3 kat seyrek tarar, "
-                + "telefon daha az yorulur. Gölgeli koyu bölgeler kendi adını almaz, yanındaki ana renge katılır "
-                + "(ör. kırmızı topun koyu kenarı da Kırmızı olur). "
-                + "Ekranın 2/3'ünden fazlasını tek renk kaplarsa o renk sağ üst köşedeki kutuda gösterilir.", 13, false);
-        modeInfo.setTextColor(0xFFB0B0B0);
+        final LinearLayout karmasik = new LinearLayout(this);
+        karmasik.setOrientation(LinearLayout.VERTICAL);
+        final Info[] modeInfoRef = new Info[1];
+        final Pick modePick = new Pick() {
+            @Override
+            public void picked(int index) {
+                karmasik.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
+                if (modeInfoRef[0] != null) {
+                    if (index == 1) modeInfoRef[0].set(KARMASIK_SHORT, KARMASIK_LONG);
+                    else modeInfoRef[0].set(BASIT_SHORT, BASIT_LONG);
+                }
+            }
+        };
+        addRadios(root, new String[]{"Basit", "Karmaşık"}, "mod", 300, 0, modePick);
+        modeInfoRef[0] = new Info(root, BASIT_SHORT, BASIT_LONG);
+        root.addView(karmasik);
 
-        label(root, "Simge yoğunluğu (sadece Fotoğraf modunda)", 18, true);
-        addRadios(root, new String[]{"Az (en büyük alanların 8'de biri)", "Orta (yarısı)",
+        label(karmasik, "Simge yoğunluğu", 18, true);
+        addRadios(karmasik, new String[]{"Az (en büyük alanların 8'de biri)", "Orta (yarısı)",
                 "Çok (hepsi) - ısınabilir, takılabilir"}, "yogun", 400, 1);
-        TextView denseInfo = label(root, "Simgeler en büyük renk alanından başlayarak konur. "
+        new Info(karmasik, "Çok: ekran simgeyle dolar, ısınabilir.",
+                "Simgeler en büyük renk alanından başlayarak konur. "
                 + "Ekranda en fazla: Az 12, Orta 40, Çok 120 simge. "
                 + "Çok: ekran simgeyle dolar, telefonu daha çok yorar; ısınma ya da takılma olabilir. "
-                + "Isınırsa Az veya Orta'ya dön.", 13, false);
-        denseInfo.setTextColor(0xFFB0B0B0);
+                + "Isınırsa Az veya Orta'ya dön.");
 
-        label(root, "Yenileme hızı", 18, true);
-        RadioGroup speeds = new RadioGroup(this);
-        String[] speedNames = {"Yavaş (serin, 4/sn)", "Orta (6/sn)", "Hızlı (10/sn, ısıtır)"};
-        int curSpeed = prefs.getInt("hiz", 1);
-        for (int i = 0; i < speedNames.length; i++) {
-            RadioButton rb = new RadioButton(this);
-            rb.setText(speedNames[i]);
-            rb.setTextColor(0xFFFFFFFF);
-            rb.setId(200 + i);
-            speeds.addView(rb);
-            if (i == curSpeed) rb.setChecked(true);
-        }
-        speeds.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(RadioGroup g, int id) {
-                prefs.edit().putInt("hiz", id - 200).apply();
-            }
-        });
-        root.addView(speeds);
-        TextView speedInfo = label(root, "Fotoğraf modunda tarama bunun 3 kat seyreğidir.", 13, false);
-        speedInfo.setTextColor(0xFFB0B0B0);
+        label(karmasik, "Yenileme hızı", 18, true);
+        addRadios(karmasik, new String[]{"Normal (6/sn)", "Aşırı (12/sn) - ısınabilir, pil çabuk biter"}, "hizk", 200, 0,
+                new Pick() {
+                    @Override
+                    public void picked(int index) {
+                        if (index == 1) {
+                            Toast.makeText(MainActivity.this, "Aşırı hız: telefon ısınabilir, pil çabuk biter.",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+        new Info(karmasik, "Aşırı: video gibi hızlı görüntü için; ısınır.",
+                "Normal: saniyede yaklaşık 6 tarama. Aşırı: saniyede yaklaşık 12 tarama; hızlı değişen görüntüde (video) "
+                + "simgeler daha çabuk yenilenir ama telefon ısınır, pil çabuk biter. "
+                + "Telefon çok ısınırsa uygulama kendiliğinden yavaşlar. Isınırsa Normal'e dön. "
+                + "Ekran değişmiyorsa tarama atlanır; bu yüzden hız yalnız hareketli görüntüde fark yaratır.");
+        modePick.picked(prefs.getInt("mod", 0) == 1 ? 1 : 0);
 
         saveBox = new CheckBox(this);
         saveBox.setText("Güç tasarrufu modu (deneysel)");
@@ -256,9 +328,9 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(saveBox);
-        TextView saveInfo = label(root, "Kareler arasında ekran yakalamayı durdurur, telefon daha az ısınır. "
-                + "Bu telefonda çalışmazsa kendi kendine kapanır.", 13, false);
-        saveInfo.setTextColor(0xFFB0B0B0);
+        new Info(root, "Kareler arasında yakalamayı durdurur.",
+                "Kareler arasında ekran yakalamayı durdurur, telefon daha az ısınır. "
+                + "Bu telefonda çalışmazsa kendi kendine kapanır.");
 
         CheckBox statBox = new CheckBox(this);
         statBox.setText("Ölçüm yazısını göster");
@@ -271,23 +343,23 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(statBox);
-        TextView statInfo = label(root, "ON/OFF düğmesinin yanındaki 5 satır: tarama = bir taramanın süresi, "
+        new Info(root, "Düğmenin yanındaki 5 satırın anlamı.",
+                "ON/OFF düğmesinin yanındaki 5 satır: tarama = bir taramanın süresi, "
                 + "tarama/sn = saniyede kaç tarama, kare/sn = sistemin saniyede verdiği kare "
                 + "(yanındaki sayı pil sıcaklığı, derece). "
                 + "titreme/dk = son 1 dakikada bir karonun simgesi silinip kısa sürede geri geldi: D = yerine başka şey göründü, "
                 + "T = bir süre bulunamadı (sabit ekranda 0 olmalı; sondaki k138 = simge katmanı 138 piksel kısa). "
-                + "son = en son olan (renk kodu, yer, neden, kaç tarama yoktu).", 13, false);
-        statInfo.setTextColor(0xFFB0B0B0);
+                + "son = en son olan (renk kodu, yer, neden, kaç tarama yoktu).");
 
         TextView verInfo = label(root, "Sürüm: " + versionText(), 13, false);
         verInfo.setTextColor(0xFFB0B0B0);
 
         label(root, "Simge listesi", 18, true);
-        TextView legendInfo = label(root, "Renkler ailelere göre gruplu, her ailede açıktan koyuya sıralı. "
+        new Info(root, "Siyah ve Gri sadece Karmaşık modunda.",
+                "Renkler ailelere göre gruplu, her ailede açıktan koyuya sıralı. "
                 + "Satırda renk adı, 3 harfli kod ve sayı yazar. "
                 + "Daire içindeki renk, o rengin tipik görünümüdür. "
-                + "Siyah ve Gri sadece Fotoğraf modunda kullanılır.", 13, false);
-        legendInfo.setTextColor(0xFFB0B0B0);
+                + "Siyah ve Gri sadece Karmaşık modunda kullanılır.");
         legend = new LegendView(this);
         root.addView(legend);
 

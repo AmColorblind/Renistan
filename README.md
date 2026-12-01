@@ -9,9 +9,12 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
 
 ## Modlar (Ayarlar ekranından seçilir)
 
-- **Basit**: oyun, düğme ve sade ekranlar için. Sık tarar.
-- **Fotoğraf / karmaşık ekran**: fotoğraf, video, galeri için. Büyük renk alanlarının ortasına simge koyar,
-  3 kat seyrek tarar. Beyaz, gri ve siyah da adlandırılır (BEY, GRİ, SYH); büyük siyah bir alanda SYH görmek uygulamanın çalıştığını gösterir.
+- **Basit**: net, düz renkler için (bulmaca, düğme, sade ekran). Hızı sabittir (saniyede ≈ 6 tarama); hız ve yoğunluk menüsü yoktur.
+- **Karmaşık**: iç içe renkler için (fotoğraf, video, galeri). Büyük renk alanlarının ortasına simge koyar.
+  Hız (yalnız bu modda): **Normal** (≈ 6 tarama/sn) ya da **Aşırı** (≈ 12 tarama/sn; telefon ısınabilir, pil çabuk biter, uyarı gösterilir).
+  Telefon ısınırsa ya da pil azsa uygulama kendiliğinden yavaşlar; ekran değişmiyorsa tarama zaten atlanır.
+  Çok hızlı kayan görüntüde (liste kaydırma) simgeler geç gelebilir ya da bir süre eski yerde kalabilir (bilinen sınır, kabul edildi).
+  Beyaz, gri ve siyah da adlandırılır (BEY, GRİ, SYH); büyük siyah bir alanda SYH görmek uygulamanın çalıştığını gösterir.
   Bu üç renk sadece geniş alanlara yazılır (küçük lekelere yazılmaz); siyah ve gri için ekranda en fazla ikişer etiket olur (ekran kalabalıklaşmasın).
   Etiket yerinde kalır: önceki taramadaki yer aynı alanın hâlâ derinindeyse simge oradan oynamaz; top geçince ya da alan değişince yeni yere taşınır.
   Aynı renkteki nesne biraz kayarsa (sayfa kaydı, simge yer değiştirdi) etiket de hemen onunla gider; eski yerde hayalet etiket kalmaz.
@@ -19,7 +22,7 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
   daha açık komşuya katılır: kırmızı topun koyu kenarı da Kırmızı olur. Keskin kenarla ayrılan ya da tek duran koyu renkler adını korur.
   Ekranın 2/3'ünden fazlasını tek renk kaplarsa o renk sağ üst köşedeki kutuda gösterilir.
   Kendi yüzen düğmemiz ve ölçüm yazısı taranmaz (siyah diye etiketlenmesin).
-  Simge yoğunluğu: Az (en büyük alanların 8'de biri, en fazla 12), Orta (yarısı, en fazla 40), Çok (hepsi, en fazla 120; ısınabilir).
+  Simge yoğunluğu (yalnız Karmaşık'ta): Az (en büyük alanların 8'de biri, en fazla 12), Orta (yarısı, en fazla 40), Çok (hepsi, en fazla 120; ısınabilir).
 - Daire (dokununca o yerin rengini söyler) ve otomatik mod sonra eklenecek.
 
 ## Pil ve sabit ekran
@@ -28,8 +31,9 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
 
 ## Ayarlar
 
-- **Simge stili**: Şekiller, Harfler, Sayılar, 3 harf (renk kısaltması).
-- **Simge zemini**: Çerçeve (açık simge, siyah kenarlık; varsayılan) ya da Koyu plaka (koyu zemine beyaz simge; beyaz ve siyah zeminde de okunur).
+- **Simge stili**: 3 harf (renk kısaltması; varsayılan) ya da Sayılar.
+- **Simge zemini**: Çerçeve (açık simge, siyah kenarlık; varsayılan) ya da Sarı plaka (sarı zemine siyah simge; açık ve koyu her renkte okunur).
+- Açıklamalar tek satırdır; "daha fazla"ya dokununca tamamı açılır.
 - **Simge listesi** (en altta): renkler ailelere göre gruplu (Kırmızılar, Turuncular, Sarılar, Yeşiller, Turkuazlar, Maviler, Morlar, Pembeler, Kahveler, Beyaz-gri-siyah),
   her ailede açıktan koyuya sıralı. Satırda renk adı, 3 harfli kod ve sayı yazar; dairenin içinde seçili stildeki simge görünür. Stil ya da zemin değişince yeniden çizilir; tarama yapmaz.
   (Eskiden ekranın üstünde sabit bir önizleme vardı; listeyle aynı işi gördüğü için kaldırıldı. Simge boyutu artık listede görünmez.)
@@ -40,7 +44,7 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
 
 ## Renk adları (30)
 
-Her renk tek kelimelik farklı bir ad alır; 3 harfli kod adın kısaltmasıdır. Siyah ve Gri sadece Fotoğraf modunda kullanılır.
+Her renk tek kelimelik farklı bir ad alır; 3 harfli kod adın kısaltmasıdır. Siyah ve Gri sadece Karmaşık modunda kullanılır.
 
 | No | Ad | Kod | Şekil | Harf |
 |----|----|-----|-------|------|

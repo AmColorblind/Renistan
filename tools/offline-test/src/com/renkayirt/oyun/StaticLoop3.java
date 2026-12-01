@@ -26,7 +26,7 @@ import java.util.List;
  *   anim       : alt kisimda hareket eden kucuk parlak kare
  *   lag=0|1    : simgelerin yakalanan goruntuye yansimasi 1 kare gecikmeli mi
  *   fl=N       : N KARE gecikme (atlanan kareler dahil; gercek cihaza daha yakin). Verilirse lag= yok sayilir
- *   fms=N      : yapay saatte kare basi ms (varsayilan 165 = uygulamanin en kucuk tarama araligi); win=N: simge belirme penceresi (ms; verilmezse urundeki gibi tarama araligi x 6, en az 1000 en cok 4000)
+ *   fms=N      : yapay saatte kare basi ms (varsayilan 165 = Basit ve Karmasik-Normal tarama araligi; Karmasik-Asiri = 83); win=N: simge belirme penceresi (ms; verilmezse urundeki gibi tarama araligi x 6, en az 1000 en cok 4000)
  *   at=N + (scene2=resim | erase=x0,y0,x1,y1 | fill=x0,y0,x1,y1,RRGGBB | swap=x0,y0,x1,y1 | shift=dy) : N. karede ekran degisir
  *   gl=S:L[:P] : yakalamadan gelen bozuk (siyah) kareler: S. karede baslar, L kare surer, her P karede tekrarlanir (yoksa bir kez)
  *   fade=K     : degisim K karede yavas solarak olur

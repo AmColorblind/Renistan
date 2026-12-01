@@ -50,6 +50,9 @@ public class CaptureService extends Service {
     private static final int CAP_W = 360;
     // Guc tasarrufu modu varsayilan olarak acik (calismayan telefonda kendini kapatir)
     static final boolean SAVE_DEFAULT = true;
+    // Tarama araligi (ms). Basit: hep GAP_BASE_MS. Karmasik: Normal = GAP_BASE_MS, Asiri = GAP_EXTREME_MS (ayar "hizk" 0 / 1).
+    static final long GAP_BASE_MS = 165;     // yaklasik 6 tarama/sn
+    static final long GAP_EXTREME_MS = 83;   // yaklasik 12 tarama/sn (isinabilir)
     // Dugme penceresinin genisligi (dugme genisligi x bu sayi): sagdaki olcum yazisi icin
     static final float PANEL_W = 2.8f;
 
@@ -619,10 +622,12 @@ public class CaptureService extends Service {
             got = true;
             statFrames++;
             saveMode = prefs.getBoolean("tasarruf", SAVE_DEFAULT);
-            int speed = prefs.getInt("hiz", 1);
-            long gap = speed == 0 ? 250 : (speed == 1 ? 165 : 100);
             boolean photo = prefs.getInt("mod", 0) == 1;
-            if (photo) gap *= 3; // fotograf / karmasik ekran: ekran az degisir, 3 kat seyrek tara
+            // Basit: hep ayni hiz. Karmasik: Normal ya da Asiri (video gibi hizli degisen ekranlar icin). Ekran degismiyorsa
+            // zaten tarama yapilmaz (atlama), bu yuzden hiz yalnizca degisen ekranda isi/pili etkiler.
+            boolean extreme = photo && prefs.getInt("hizk", 0) == 1;
+            long gap = extreme ? GAP_EXTREME_MS : GAP_BASE_MS;
+            int capMul = extreme ? 3 : 4; // islemci payi: Normal / Basit en fazla yaklasik %25, Asiri yaklasik %33
             long now = SystemClock.uptimeMillis();
             if (now >= nextHeatCheck) {
                 nextHeatCheck = now + 5000;
@@ -630,10 +635,10 @@ public class CaptureService extends Service {
             }
             // Cizilen simgenin yakalanan karede gorunmesi birkac kare surebilir: tarama araligi uzayinca (isinma, pil, yavas islemci)
             // "belirsiz" pencere de uzamali. Aralik x 6, en az 1 sn, en cok 4 sn (bos ekran carpani haric).
-            ChangeClock.WINDOW_MS = Math.max(1000L, Math.min(4000L, Math.max(gap * heatMult, lastCostMs * 4) * 6));
+            ChangeClock.WINDOW_MS = Math.max(1000L, Math.min(4000L, Math.max(gap * heatMult, lastCostMs * capMul) * 6));
             if (emptyStreak > 4) gap *= 3; // renkli bir sey yoksa seyrek tara
             gap *= heatMult; // telefon isindiysa ya da pil azsa yavasla
-            gap = Math.max(gap, lastCostMs * 4); // islemci en fazla yaklasik %25 mesgul olsun
+            gap = Math.max(gap, lastCostMs * capMul); // islemci en fazla yaklasik %25 (Asiri: %33) mesgul olsun
             curGap = gap;
             if (now - lastProc < gap) return true;
             lastProc = now;
