@@ -29,6 +29,7 @@ Eski akışı karşılaştırmak için: `NOGATE=1 NOCLEAR=1 NOSETTLE=1` (ekran o
 
 ## Senaryolar
 - **Sabit ekran** (gürültülü; yansıma gecikmesi `lag=0/1` ve `fl=2/4` kare), **simge boyutu** (%120/%130), **ekran geçişi** (A→B, ani ve 5 karede solarak), **hareketli küçük nesne**, **fotoğraf modu** (3 yoğunluk).
+- **Bitişik karolar (`TileMergeCheck`, sentetik)**: gölgeli alt kenarı olan yan yana iki karo (açık | koyu, koyu | parlak | koyu, kırmızı eşdeğerleri) tek bileşene yapışıp tek simge almamalı; her karo tam bir simge ve doğru sınıf almalı. `run-suite.sh` başında çalışır, `karo-birlesme: GECTI/KALDI` yazar.
 - **Geçmişe bağımlılık (fuzz, `run-fuzz.sh`)**: (A → yerel olay → B) sonunda gösterilenler, B'den başlayanla aynı mı? Olay: sil, boya, renk kanalı değiş-tokuşu, kaydır. Ölçüt: `TOPLAM / BOZUK / TOPLAM_FARK`.
 
 ## Gecikmeli yansıma (capture lag)

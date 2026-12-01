@@ -11,6 +11,8 @@ mapfile -t F < <(ls "$IMGS"/*.png "$IMGS"/*.jpg 2>/dev/null | sort)
 run() { java -cp "$CP" com.renkayirt.oyun.StaticLoop3 "$@" 2>&1 | grep -v "Picked up"; }
 TMP=$(mktemp)
 {
+echo "### BITISIK KAROLAR (sentetik: golgeli alt kenar komsu karoya yapismamali; her karo tam bir simge ve dogru sinif)"
+java -cp "$CP" com.renkayirt.oyun.TileMergeCheck 2>&1 | grep -v "Picked up"
 echo "### STATIK (120 tarama, gurultu var; yansima gecikmesi: lag=0/1 ve fl=2/4 kare)"
 for lg in lag=0 lag=1 fl=2 fl=4; do
   echo "-- $lg"
@@ -44,6 +46,7 @@ while IFS= read -r l; do
       [ "$t" != "0" ] && bad="$bad [titreyen=$t: ${l:0:24}]"
       [ "$d" != "0" ] && bad="$bad [D=$d: ${l:0:24}]"
       [ "$tt" != "0" ] && bad="$bad [T=$tt: ${l:0:24}]" ;;
+    *"karo-birlesme: KALDI"*) bad="$bad [karo-birlesme]" ;;
     *"+40:"*)
       end=$(echo "$l" | sed -E 's/.*\+40:([0-9]+\/[0-9]+).*/\1/')
       [ "$end" != "0/0" ] && bad="$bad [gecis-sonu=$end]" ;;

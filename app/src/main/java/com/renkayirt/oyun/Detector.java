@@ -433,6 +433,8 @@ public final class Detector {
             boolean unit = bw >= 20 && bh >= 22 && bw <= 3.2f * bh && fill >= 0.45f && bw <= 140 && bh <= 140;
             boolean slice = !unit && touchesBottom && bw >= 40 && bw <= 80 && bh >= 8 && fill >= 0.5f;
             int mx0 = minX[r], my0 = minY[r];
+            // Ince seritle baglanmis birden cok dolu karo (ornegin koyu | parlak | koyu): once ayir
+            if (k0 != WHITE && a >= 400 && bw >= 44 && bh >= 22 && bh <= 140 && fill < 0.75f && splitThin(r, k0, mx0, my0, bw, bh, units)) continue;
             if (!unit && !slice && k0 != WHITE && bw >= 28 && bh >= 28 && bw <= 140 && bh <= 140 && fill >= 0.3f) {
                 // Karoya yapisan ince cikinti (serit diregi gibi) sinir kutusunu sisirip karoyu "top" yapiyordu: cikintiyi kirp
                 int[] core = trimCore(r, mx0, my0, bw, bh, a);
@@ -440,6 +442,27 @@ public final class Detector {
                     mx0 = core[0]; my0 = core[1]; bw = core[2]; bh = core[3]; a = core[4];
                     fill = a / (float) (bw * bh);
                     unit = true;
+                }
+            }
+            if (unit && fill < 0.6f && k0 != WHITE && bw >= 28 && bh >= 28) {
+                // Birim testini gecse de dolulugu dusukse: parlak karonun golgeli alt kenari (koyu kardes sinifa dusen 2-3 satir)
+                // ve kose kenar pikseli, 3 piksellik bosluk atlamasiyla yandaki koyu karoya baglanip iki karoyu tek genis birim
+                // yapar; parlak karo adsiz kalir, tek isim ikisinin arasina yazilir. Ince cikintiyi kirp. Cekirdek dolu bir
+                // karo degilse (ornegin top) trimCore null doner, hicbir sey degismez.
+                int[] core = trimCore(r, mx0, my0, bw, bh, a);
+                if (core != null && (core[2] < bw || core[3] < bh)) {
+                    // Satir sayimi iki karonun toplandigi satirdan sisebildigi icin trimCore yuksekligi gereksiz kisaltabilir:
+                    // x araligini cekirdekten al, dikey kapsami o sutunlardaki kendi piksellerinden hesapla.
+                    int cx1 = core[0] + core[2] - 1, ty0 = -1, ty1 = -1, ta = 0;
+                    for (int yy = my0; yy < my0 + bh; yy++)
+                        for (int xx = core[0]; xx <= cx1; xx++) {
+                            int j = yy * w + xx;
+                            if (parent[j] >= 0 && find(j) == r) { ta++; if (ty0 < 0) ty0 = yy; ty1 = yy; }
+                        }
+                    if (ty0 >= 0 && ty1 - ty0 + 1 >= 22) {
+                        mx0 = core[0]; my0 = ty0; bw = core[2]; bh = ty1 - ty0 + 1; a = ta;
+                        fill = a / (float) (bw * bh);
+                    }
                 }
             }
             if (!allowSplit && bh > 3.5f * bw) continue; // ayrilan parca ince uzun serit (kasa duvari): simge yok
@@ -454,36 +477,80 @@ public final class Detector {
                 continue;
             }
             if (unit || slice) {
-                int nCols, nRows;
-                if (bw >= 52 && bw <= 74) { nCols = 1; nRows = Math.max(1, Math.round(bh / 28.5f)); }
-                else { nCols = Math.max(1, Math.round(bw / 42f)); nRows = Math.max(1, Math.round(bh / 41f)); }
-                float cw = bw / (float) nCols, ch = bh / (float) nRows;
-                for (int cy = 0; cy < nRows; cy++) {
-                    for (int cx = 0; cx < nCols; cx++) {
-                        float rx0 = mx0 + cx * cw, ry0 = my0 + cy * ch;
-                        int ix0 = (int) (rx0 + cw * 0.25f), ix1 = (int) (rx0 + cw * 0.75f);
-                        int iy0 = (int) (ry0 + ch * 0.25f), iy1 = (int) (ry0 + ch * 0.75f);
-                        int cnt = 0, tot = 0;
-                        for (int yy = iy0; yy <= iy1 && yy < h; yy++) {
-                            for (int xx = ix0; xx <= ix1 && xx < w; xx++) {
-                                tot++;
-                                int j = yy * w + xx;
-                                if (parent[j] >= 0 && find(j) == r) cnt++;
-                            }
-                        }
-                        if (tot == 0 || cnt < 0.35f * tot) continue;
-                        Cand c = new Cand();
-                        c.x = rx0 + cw / 2f; c.y = ry0 + ch / 2f; c.w = cw; c.h = ch; c.cls = k0; c.area = a / (nCols * nRows);
-                        c.r = Math.min(cw, ch) / 2f; c.ball = false;
-                        units.add(c);
-                    }
-                }
+                addCells(r, k0, mx0, my0, bw, bh, a, units);
                 continue;
             }
             if (bh > 150 || bw > 400) continue;
             ballPeaks(r, k0, bw, bh, balls);
         }
         return deferred;
+    }
+
+    /** Bir birimi sutun/satir hucrelerine boler; her hucre icin (yeterince doluysa) bir aday ekler. */
+    private void addCells(int r, int k0, int mx0, int my0, int bw, int bh, int a, List<Cand> units) {
+        int nCols, nRows;
+        if (bw >= 52 && bw <= 74) { nCols = 1; nRows = Math.max(1, Math.round(bh / 28.5f)); }
+        else { nCols = Math.max(1, Math.round(bw / 42f)); nRows = Math.max(1, Math.round(bh / 41f)); }
+        float cw = bw / (float) nCols, ch = bh / (float) nRows;
+        for (int cy = 0; cy < nRows; cy++) {
+            for (int cx = 0; cx < nCols; cx++) {
+                float rx0 = mx0 + cx * cw, ry0 = my0 + cy * ch;
+                int ix0 = (int) (rx0 + cw * 0.25f), ix1 = (int) (rx0 + cw * 0.75f);
+                int iy0 = (int) (ry0 + ch * 0.25f), iy1 = (int) (ry0 + ch * 0.75f);
+                int cnt = 0, tot = 0;
+                for (int yy = iy0; yy <= iy1 && yy < h; yy++) {
+                    for (int xx = ix0; xx <= ix1 && xx < w; xx++) {
+                        tot++;
+                        int j = yy * w + xx;
+                        if (parent[j] >= 0 && find(j) == r) cnt++;
+                    }
+                }
+                if (tot == 0 || cnt < 0.35f * tot) continue;
+                Cand c = new Cand();
+                c.x = rx0 + cw / 2f; c.y = ry0 + ch / 2f; c.w = cw; c.h = ch; c.cls = k0; c.area = a / (nCols * nRows);
+                c.r = Math.min(cw, ch) / 2f; c.ball = false;
+                units.add(c);
+            }
+        }
+    }
+
+    /**
+     * Ince seritlerle (parlak karonun golgeli alt kenari, kose kenar pikseli) birbirine baglanmis dolu karolari ayirir.
+     * Sutun basina parca pikseli en cok THIN olan sutunlar "serit" sayilir; aralarinda kalan genis (>= 20) ve dolu
+     * parcalardan en az ikisi varsa her biri ayri birim olur ve true doner. Tek parca kalirsa (ya da hic) false doner, hicbir
+     * sey eklenmez. Genis bir karonun ortasindaki harf/rakam sutunlari da kalabaliktir (>= 9 piksel), karoyu bolmez.
+     */
+    private boolean splitThin(int r, int k0, int mx0, int my0, int bw, int bh, List<Cand> units) {
+        final int THIN = 5;
+        int[] cols = new int[bw];
+        for (int yy = 0; yy < bh; yy++) {
+            int base = (my0 + yy) * w + mx0;
+            for (int xx = 0; xx < bw; xx++) {
+                int j = base + xx;
+                if (parent[j] >= 0 && find(j) == r) cols[xx]++;
+            }
+        }
+        int[][] runs = new int[8][];
+        int found = 0, xx = 0;
+        while (xx < bw) {
+            if (cols[xx] <= THIN) { xx++; continue; }
+            int xa = xx;
+            while (xx < bw && cols[xx] > THIN) xx++;
+            int rw = xx - xa;
+            if (rw < 20 || rw > 140 || found >= runs.length) continue;
+            int ty0 = -1, ty1 = -1, ta = 0;
+            for (int yy = my0; yy < my0 + bh; yy++)
+                for (int x2 = mx0 + xa; x2 < mx0 + xa + rw; x2++) {
+                    int j = yy * w + x2;
+                    if (parent[j] >= 0 && find(j) == r) { ta++; if (ty0 < 0) ty0 = yy; ty1 = yy; }
+                }
+            int rh = ty1 - ty0 + 1;
+            if (ty0 < 0 || rh < 22 || rh > 140 || ta < 0.6f * rw * rh) continue;
+            runs[found++] = new int[]{mx0 + xa, ty0, rw, rh, ta};
+        }
+        if (found < 2) return false;
+        for (int i = 0; i < found; i++) addCells(r, k0, runs[i][0], runs[i][1], runs[i][2], runs[i][3], runs[i][4], units);
+        return true;
     }
 
     /**
