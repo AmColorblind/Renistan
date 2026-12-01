@@ -26,7 +26,7 @@ import java.util.List;
  *   anim       : alt kisimda hareket eden kucuk parlak kare
  *   lag=0|1    : simgelerin yakalanan goruntuye yansimasi 1 kare gecikmeli mi
  *   fl=N       : N KARE gecikme (atlanan kareler dahil; gercek cihaza daha yakin). Verilirse lag= yok sayilir
- *   fms=N      : yapay saatte kare basi ms (varsayilan 165 = uygulamanin en kucuk tarama araligi); win=N: simge belirme penceresi (ms)
+ *   fms=N      : yapay saatte kare basi ms (varsayilan 165 = uygulamanin en kucuk tarama araligi); win=N: simge belirme penceresi (ms; verilmezse urundeki gibi tarama araligi x 6, en az 1000 en cok 4000)
  *   at=N + (scene2=resim | erase=x0,y0,x1,y1 | fill=x0,y0,x1,y1,RRGGBB | swap=x0,y0,x1,y1 | shift=dy) : N. karede ekran degisir
  *   gl=S:L[:P] : yakalamadan gelen bozuk (siyah) kareler: S. karede baslar, L kare surer, her P karede tekrarlanir (yoksa bir kez)
  *   fade=K     : degisim K karede yavas solarak olur
@@ -158,7 +158,7 @@ public class StaticLoop3 {
         int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
         boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
         float wx0 = -1, wy0 = -1, wr0 = 0; boolean gateOn = System.getenv("NOGATE") == null, clearOn = System.getenv("NOCLEAR") == null;
-        String dump = null; String scene2 = null, erase = null, swap = null, fill = null; int at = -1, shiftDy = 0, fade = 0;
+        String dump = null; String scene2 = null, erase = null, swap = null, fill = null; int at = -1, shiftDy = 0, fade = 0; long winOpt = -1;
         for (int i = 7; i < a.length; i++) {
             if (a[i].equals("plaka")) PLATE = true;
             else if (a[i].equals("v")) verbose = true;
@@ -171,7 +171,7 @@ public class StaticLoop3 {
             else if (a[i].startsWith("mod=")) mod = a[i].substring(4);
             else if (a[i].startsWith("lag=")) lag = Integer.parseInt(a[i].substring(4));
             else if (a[i].startsWith("fl=")) fl = Integer.parseInt(a[i].substring(3));
-            else if (a[i].startsWith("win=")) ChangeClock.WINDOW_MS = Long.parseLong(a[i].substring(4));
+            else if (a[i].startsWith("win=")) winOpt = Long.parseLong(a[i].substring(4));
             else if (a[i].startsWith("fms=")) fms = Long.parseLong(a[i].substring(4));
             else if (a[i].startsWith("gl=")) { String[] gp = a[i].substring(3).split(":"); glS = Integer.parseInt(gp[0]); glL = Integer.parseInt(gp[1]); glP = gp.length > 2 ? Integer.parseInt(gp[2]) : 0; }
             else if (a[i].startsWith("scene2=")) scene2 = a[i].substring(7);
@@ -188,6 +188,8 @@ public class StaticLoop3 {
                 bx0 = Integer.parseInt(p[0]); by0 = Integer.parseInt(p[1]); bx1 = Integer.parseInt(p[2]); by1 = Integer.parseInt(p[3]);
             }
         }
+        // CaptureService'teki gibi: belirsiz pencere tarama araligiyla orantili (aralik x 6, en az 1 sn, en cok 4 sn); win=N verilirse o
+        ChangeClock.WINDOW_MS = winOpt > 0 ? winOpt : Math.max(1000L, Math.min(4000L, fms * 6));
         final boolean useHold = !mod.equals("base");
         final boolean useSkip = mod.startsWith("skip");
         final boolean useGate = mod.equals("hold3") || mod.equals("skip3");

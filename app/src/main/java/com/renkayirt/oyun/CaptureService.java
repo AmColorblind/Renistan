@@ -614,6 +614,9 @@ public class CaptureService extends Service {
                 nextHeatCheck = now + 5000;
                 heatMult = readHeatMult();
             }
+            // Cizilen simgenin yakalanan karede gorunmesi birkac kare surebilir: tarama araligi uzayinca (isinma, pil, yavas islemci)
+            // "belirsiz" pencere de uzamali. Aralik x 6, en az 1 sn, en cok 4 sn (bos ekran carpani haric).
+            ChangeClock.WINDOW_MS = Math.max(1000L, Math.min(4000L, Math.max(gap * heatMult, lastCostMs * 4) * 6));
             if (emptyStreak > 4) gap *= 3; // renkli bir sey yoksa seyrek tara
             gap *= heatMult; // telefon isindiysa ya da pil azsa yavasla
             gap = Math.max(gap, lastCostMs * 4); // islemci en fazla yaklasik %25 mesgul olsun

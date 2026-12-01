@@ -16,6 +16,8 @@ for lg in lag=0 lag=1 fl=2 fl=4; do
   echo "-- $lg"
   for f in "${F[@]}"; do run "$f" simple 0 3 1.0 0.8 120 noise $lg mod=prod | tail -n 1; done
 done
+echo "### YAVAS TARAMA (isinma / yavas islemci: kare araligi 400-1200 ms; belirsiz pencere araliga gore uzar)"
+for cfg in "400 fl=2" "400 fl=4" "800 fl=1" "800 fl=3" "1200 fl=2"; do set -- $cfg; echo -n "fms=$1 $2  "; run "${F[0]}" simple 0 3 1.0 0.8 120 noise fms=$1 $2 mod=prod | tail -n 1; done
 echo "### BOZUK KARE (yakalamadan tek tuk siyah kare: 1 ve 3 kare, her 40 karede; simgeler yanip sonmemeli)"
 for gl in gl=30:1:40 gl=30:3:40; do for lg in lag=0 fl=2; do echo -n "$gl $lg  "; run "${F[0]}" simple 0 3 1.0 0.8 160 noise $lg $gl mod=prod | tail -n 1; done; done
 echo "### SIMGE BOYUTU (%120, %130; sabit ekran)"
