@@ -55,6 +55,9 @@ public class CaptureService extends Service {
     static final long GAP_EXTREME_MS = 83;   // yaklasik 12 tarama/sn (isinabilir)
     // Dugme penceresinin genisligi (dugme genisligi x bu sayi): sagdaki olcum yazisi icin
     static final float PANEL_W = 2.8f;
+    // Yan kutu ("1 dk once" degerleri): olcum yazisi aciksa pencere PANEL_W + PANEL2_W genisliginde olur
+    static final float PANEL2_W = 1.8f;
+    static final float PANEL_TOTAL = PANEL_W + PANEL2_W;
 
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
@@ -121,10 +124,17 @@ public class CaptureService extends Service {
     private String lastDet = "-";
     private String battTempText = ""; // kare/sn satirinin yanindaki pil sicakligi, ornegin " 41.2°"
     private int tempTick;
+    private String memText = "";      // kare/sn satirinin sonundaki uygulama bellegi (PSS), ornegin " 183MB"
+    private int memTick;
+    // "1 dk once" yan kutusu: son 61 saniyenin yazilari; dolunca en eski kayit tam 60 saniye onceki degerdir
+    private final String[][] statHist = new String[61][];
+    private int statHistPos, statHistN;
+    private static final String[] PREV_EMPTY = new String[]{"tarama - ms", "- tarama/sn", "- kare/sn", "titreme/dk -", "(1 dk önce)"};
+    private volatile String[] prevLines = PREV_EMPTY;
     // Yakalama durdu mu (baska bir ekran kaydi vb.): kare gelmiyor
     private volatile boolean lost;
     private int zeroTicks;
-    private boolean wideApplied;
+    private float appliedWf = 1f;        // dugme penceresinin uygulanan genisligi (dugme genisligi x bu sayi)
     private volatile boolean beat; // dugmede her saniye degisen minik nokta: ekran sakinken de kare uretir
     private final Runnable statsRun = new Runnable() {
         @Override
@@ -292,8 +302,8 @@ public class CaptureService extends Service {
         int size = Math.round(52 * getResources().getDisplayMetrics().density);
         btnSize = size;
         showStats = prefs.getBoolean("olcum", true);
-        wideApplied = showStats;
-        buttonParams = new WindowManager.LayoutParams(showStats ? Math.round(size * PANEL_W) : size, size,
+        appliedWf = showStats ? PANEL_TOTAL : 1f;
+        buttonParams = new WindowManager.LayoutParams(Math.round(size * appliedWf), size,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
@@ -307,7 +317,7 @@ public class CaptureService extends Service {
     /** Olcum yazisi acik/kapali olunca dugme penceresinin genisligini ayarlar (ana is parcacigi). */
     private void applyButtonSize() {
         if (button == null || wm == null || buttonParams == null) return;
-        buttonParams.width = wideApplied ? Math.round(btnSize * PANEL_W) : btnSize;
+        buttonParams.width = Math.round(btnSize * appliedWf);
         buttonParams.height = btnSize;
         try {
             wm.updateViewLayout(button, buttonParams);
@@ -385,6 +395,7 @@ public class CaptureService extends Service {
                     + " " + (lr == 0 ? "D" : "T") + stabilizer.lastGone;
         }
         if (tempTick++ % 3 == 0) battTempText = readBatteryTempText(); // sicaklik yavas degisir: 3 saniyede bir oku
+        if (memTick++ % 5 == 0) memText = readMemText(); // bellek de yavas degisir: 5 saniyede bir oku
         int fd = stabilizer.flickD, ft = stabilizer.flickT;
         flickRecD[flickRecPos] = fd >= flickPrevD ? fd - flickPrevD : fd; // sayac sifirlandiysa yeni deger farktir
         flickRecT[flickRecPos] = ft >= flickPrevT ? ft - flickPrevT : ft;
@@ -399,9 +410,17 @@ public class CaptureService extends Service {
         statLines = new String[]{
                 "tarama " + lastDet + " ms",
                 String.format(java.util.Locale.US, "%.1f", statScans * 1000f / el) + " tarama/sn",
-                Math.round(statFrames * 1000f / el) + " kare/sn" + battTempText,
+                Math.round(statFrames * 1000f / el) + " kare/sn" + battTempText + memText,
                 "titreme/dk D" + minD + " T" + minT + shortText(),
                 "son " + last};
+        // "1 dk once" yan kutusu: 60 saniye once yazilan ilk dort satir (son satir kutunun etiketi)
+        statHist[statHistPos] = statLines;
+        statHistPos = (statHistPos + 1) % statHist.length;
+        if (statHistN < statHist.length) statHistN++;
+        if (statHistN >= statHist.length) {
+            String[] old = statHist[statHistPos]; // en eski kayit
+            prevLines = new String[]{old[0], old[1], old[2], old[3], PREV_EMPTY[4]};
+        }
         statFrames = 0;
         statScans = 0;
         statDetNs = 0;
@@ -410,9 +429,10 @@ public class CaptureService extends Service {
             public void run() {
                 if (destroyed || button == null) return;
                 showStats = prefs.getBoolean("olcum", true);
-                boolean wide = showStats || lost;
-                if (wide != wideApplied) {
-                    wideApplied = wide;
+                // olcum acik: iki kutu; yalniz uyari: tek kutu; ikisi de yok: sadece dugme
+                float wf = showStats ? PANEL_TOTAL : (lost ? PANEL_W : 1f);
+                if (wf != appliedWf) {
+                    appliedWf = wf;
                     applyButtonSize();
                 }
                 int[] loc = new int[2];
@@ -552,6 +572,17 @@ public class CaptureService extends Service {
             }
         } catch (Exception e) {
             // okunamazsa sicaklik yazilmaz
+        }
+        return "";
+    }
+
+    /** Uygulamanin kullandigi bellegi (PSS) olcum yazisi icin metne cevirir, ornegin " 183MB". Okunamazsa bos metin dondurur. */
+    private String readMemText() {
+        try {
+            long kb = android.os.Debug.getPss(); // KB
+            if (kb > 0) return " " + Math.round(kb / 1024f) + "MB";
+        } catch (Exception e) {
+            // okunamazsa bellek yazilmaz
         }
         return "";
     }
@@ -911,22 +942,34 @@ public class CaptureService extends Service {
             boolean warn = svc.lost;
             if ((svc.showStats || warn) && getWidth() > w * 1.5f) {
                 // olcum yazisi (ya da uyari): dugmenin sag yaninda
-                p.setStyle(Paint.Style.FILL);
-                p.setColor(0xB0202020);
-                c.drawRoundRect(w + 2f, 2f, getWidth() - 1f, w - 2f, w * 0.1f, w * 0.1f, p);
-                p.setTextAlign(Paint.Align.LEFT);
-                p.setFakeBoldText(warn);
-                p.setColor(warn ? 0xFFFF9A9A : 0xFFB8B8B8);
-                p.setTextSize(w * 0.165f);
-                float lineH = w * 0.2f;
-                String[] ls = warn
+                float x1 = Math.min((float) getWidth(), w * PANEL_W) - 1f; // ilk kutunun sag kenari
+                drawBox(c, w + 2f, x1, w, warn
                         ? new String[]{"Yakalama durdu", "uygulamayı aç,", "yeniden başlat"}
-                        : svc.statLines;
-                float y0 = (w - ls.length * lineH) / 2f - p.ascent();
-                for (int i = 0; i < ls.length; i++) {
-                    c.drawText(ls[i], w + w * 0.1f, y0 + i * lineH, p);
+                        : svc.statLines, warn);
+                // yan kutu: 1 dakika onceki degerler (uyari varken cizilmez)
+                if (svc.showStats && !warn && getWidth() > w * PANEL_W + 2f) {
+                    drawBox(c, w * PANEL_W + 3f, getWidth() - 1f, w, svc.prevLines, false);
                 }
             }
+        }
+
+        /** Olcum kutusu: arka plan + satirlar; yazi kutunun disina tasmaz. */
+        private void drawBox(Canvas c, float x0, float x1, float w, String[] ls, boolean warn) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xB0202020);
+            c.drawRoundRect(x0, 2f, x1, w - 2f, w * 0.1f, w * 0.1f, p);
+            p.setTextAlign(Paint.Align.LEFT);
+            p.setFakeBoldText(warn);
+            p.setColor(warn ? 0xFFFF9A9A : 0xFFB8B8B8);
+            p.setTextSize(w * 0.165f);
+            float lineH = w * 0.2f;
+            float y0 = (w - ls.length * lineH) / 2f - p.ascent();
+            c.save();
+            c.clipRect(x0, 0f, x1, w);
+            for (int i = 0; i < ls.length; i++) {
+                c.drawText(ls[i], x0 - 2f + w * 0.1f, y0 + i * lineH, p);
+            }
+            c.restore();
         }
 
         @Override

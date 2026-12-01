@@ -343,10 +343,11 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(statBox);
-        new Info(root, "Düğmenin yanındaki 5 satırın anlamı.",
-                "ON/OFF düğmesinin yanındaki 5 satır: tarama = bir taramanın süresi, "
+        new Info(root, "Düğmenin yanındaki iki kutunun anlamı.",
+                "ON/OFF düğmesinin yanında iki kutu var. Soldaki kutu şimdiki değerler (5 satır), "
+                + "sağdaki kutu 1 dakika önceki değerlerdir (ilk dakika boş kalır). Satırlar: tarama = bir taramanın süresi, "
                 + "tarama/sn = saniyede kaç tarama, kare/sn = sistemin saniyede verdiği kare "
-                + "(yanındaki sayı pil sıcaklığı, derece). "
+                + "(yanındaki sayılar: pil sıcaklığı derece, sonra uygulamanın kullandığı bellek MB). "
                 + "titreme/dk = son 1 dakikada bir karonun simgesi silinip kısa sürede geri geldi: D = yerine başka şey göründü, "
                 + "T = bir süre bulunamadı (sabit ekranda 0 olmalı; sondaki k138 = simge katmanı 138 piksel kısa). "
                 + "son = en son olan (renk kodu, yer, neden, kaç tarama yoktu).");
