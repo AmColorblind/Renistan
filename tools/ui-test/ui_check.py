@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""RenkAyirt ayar ekrani arayuz denemesi (emulatorde, CI'da calisir). Urun APK'sina kod eklenmez.
+
+Neden: MainActivity (ayar ekrani) cevrimdisi test edilemez; emulator-test.yml yalniz ekrani acar ve metin dokumu alir, hicbir seye dokunmaz.
+Bu dosya ekrana gercekten dokunur:
+  U1  Basit seciliyken yogunluk ve hiz menusu GORUNMEZ
+  U2  "Karmasik"a dokun -> yogunluk + hiz menusu gorunur, ayar kaydedilir (mod = 1)
+  U3  "Asiri"ya dokun -> ayar kaydedilir (hizk = 1), uygulama calisiyor
+  U4  Giris yazisi: "daha fazla" -> acilir ("daha az"), tekrar dokun -> kapanir
+  U5  "Basit"e don -> menuler yine gizli, mod = 0
+  U6  Servisi Karmasik + Asiri ile baslat: cokme / ANR yok, tarama hizi (olcum yazisi) okunur, simge gelir mi
+Sonda "UI-KONTROL: GECTI" ya da "UI-KONTROL: KALDI" yazar; KALDI ise cikis kodu 1.
+
+Yerel deneme (adb olmadan, yalniz ayristirma kodu):  python3 ui_check.py --selftest
+"""
+import os
+import re
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'emulator-test'))
+
+import emutest as E  # noqa: E402
+import hunt as H  # noqa: E402
+
+PKG = E.PKG
+APK_YENI = os.environ.get('APK_YENI', '/tmp/apks/yeni.apk')
+SAHNE_APK = os.environ.get('APK_SAHNE', '/tmp/apks/sahne.apk')
+BOYUT = os.environ.get('BOYUT', '720x1560')
+YOGUNLUK = int(os.environ.get('YOGUNLUK', '320'))
+
+R = []   # (ad, gecti, ayrinti)
+
+
+def check(ad, ok, ayrinti=''):
+    R.append((ad, bool(ok), ayrinti))
+    E.log('  %s %s %s' % ('GECTI' if ok else 'KALDI', ad, ayrinti))
+    return bool(ok)
+
+
+# ------------------------------------------------------------------ ayristirma (saf: adb gerekmez)
+
+def parse(xml):
+    """uiautomator dokumunu dugum listesine cevirir (E.parse_nodes + checked)."""
+    out = []
+    try:
+        root = ET.fromstring(xml)
+    except Exception:  # noqa
+        return out
+    for n in root.iter('node'):
+        b = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', n.get('bounds', ''))
+        if not b:
+            continue
+        out.append({
+            'text': n.get('text', ''), 'cls': n.get('class', ''), 'pkg': n.get('package', ''),
+            'checked': n.get('checked') == 'true', 'bounds': tuple(int(v) for v in b.groups()),
+        })
+    return out
+
+
+def visible(n, h):
+    """Dugum ekranin ortak bolgesinde mi (ust ve alt sistem cubuklarinin altinda kalmasin)."""
+    x1, y1, x2, y2 = n['bounds']
+    return y2 > y1 and y1 >= int(h * 0.06) and y2 <= int(h * 0.90)
+
+
+def prefs_parse(text):
+    """shared_prefs/ayar.xml icerigi -> {anahtar: deger metni}."""
+    return dict((m.group(1), m.group(2)) for m in re.finditer(r'<(?:int|boolean|long|float) name="([^"]+)" value="([^"]+)"', text))
+
+
+def secili_mi(nodes, ad):
+    """Metni tam 'ad' olan radyo dugmesi isaretli mi (None: dugum yok)."""
+    for n in nodes:
+        if n['text'] == ad and n['cls'].endswith('RadioButton'):
+            return n['checked']
+    return None
+
+
+# ------------------------------------------------------------------ cihaz islemleri
+
+def app_nodes():
+    return [n for n in parse(E.ui_dump()) if n['pkg'] == PKG]
+
+
+def swipe(w, h, up):
+    a, b = (0.75, 0.30) if up else (0.30, 0.80)
+    E.sh('input swipe %d %d %d %d 250' % (w // 2, int(h * a), w // 2, int(h * b)))
+    time.sleep(0.7)
+
+
+def scroll_top(w, h):
+    for _ in range(8):
+        swipe(w, h, False)
+
+
+def sig_of(ns):
+    return tuple((n['text'], n['bounds']) for n in ns if n['text'])
+
+
+def sweep(w, h):
+    """Ekrani en uste alir, asagi kaydirarak gorulen tum metinleri toplar: {metin: dugum}."""
+    seen = {}
+    scroll_top(w, h)
+    last = None
+    for _ in range(30):
+        ns = app_nodes()
+        for n in ns:
+            if n['text'] and visible(n, h):
+                seen.setdefault(n['text'], n)
+        s = sig_of(ns)
+        if s == last:
+            break
+        last = s
+        swipe(w, h, True)
+    return seen
+
+
+def find_visible(w, h, pred):
+    """Metni pred'i saglayan gorunur dugume kadar asagi kaydirir; bulunca dugumu dondurur (dokunmaz)."""
+    scroll_top(w, h)
+    last = None
+    for _ in range(30):
+        ns = app_nodes()
+        for n in ns:
+            if n['text'] and pred(n['text']) and visible(n, h):
+                return n
+        s = sig_of(ns)
+        if s == last:
+            break
+        last = s
+        swipe(w, h, True)
+    return None
+
+
+def tap_node(n):
+    E.tap(*E.center(n))
+    time.sleep(1.2)
+
+
+def prefs_now():
+    time.sleep(1.0)
+    return prefs_parse(E.sh('run-as %s cat shared_prefs/ayar.xml' % PKG))
+
+
+def alive():
+    return E.pid_of(PKG) is not None
+
+
+def crash_free(etiket):
+    out = E.adb('logcat', '-d', '-b', 'crash', '-t', '80')
+    out = '\n'.join(l for l in out.splitlines() if l.strip() and 'beginning of' not in l)
+    lc = E.adb('logcat', '-d', '-t', '3000')
+    anr = [l for l in lc.splitlines() if "isn't responding" in l and PKG in l]
+    fatal = [l for l in lc.splitlines() if 'FATAL EXCEPTION' in l]
+    if out:
+        E.log(out[:2500])
+    return check('%s: cokme/ANR yok' % etiket, not out and not anr and not fatal,
+                 'crash=%d anr=%d fatal=%d' % (len(out.splitlines()), len(anr), len(fatal)))
+
+
+# ------------------------------------------------------------------ denemeler
+
+def ui_denemesi(w, h):
+    E.log('\n########## U1-U5: AYAR EKRANI ##########')
+    E.sh('am start -n %s/.MainActivity' % PKG)
+    time.sleep(4)
+    seen = sweep(w, h)
+    E.log('  [ui] gorulen metin sayisi=%d; ilk 8: %s' % (len(seen), ' | '.join(list(seen)[:8])))
+    check('U0 ekran acildi (Mod basligi)', 'Mod' in seen, 'metin=%d' % len(seen))
+    ns = app_nodes()
+    # U1
+    check('U1 Basit seciliyken yogunluk menusu gizli', 'Simge yoğunluğu' not in seen)
+    check('U1 Basit seciliyken hiz menusu gizli', 'Yenileme hızı' not in seen)
+    node = find_visible(w, h, lambda t: t == 'Basit')
+    check('U1 Basit isaretli', node is not None and secili_mi(app_nodes(), 'Basit') is True)
+    p = prefs_now()
+    check('U1 baslangic ayari mod=0 ya da yok', p.get('mod', '0') == '0', str(p))
+    # U2
+    node = find_visible(w, h, lambda t: t == 'Karmaşık')
+    check('U2 Karmasik dugmesi bulundu', node is not None)
+    if node is not None:
+        tap_node(node)
+    seen = sweep(w, h)
+    for ad in ('Simge yoğunluğu', 'Yenileme hızı', 'Normal (6/sn)'):
+        check('U2 Karmasik: %r gorunur' % ad, ad in seen)
+    check('U2 Karmasik: Asiri secenegi gorunur', any(t.startswith('Aşırı (12/sn)') for t in seen))
+    p = prefs_now()
+    check('U2 mod=1 kaydedildi', p.get('mod') == '1', str(p))
+    check('U2 uygulama calisiyor', alive())
+    # U3
+    node = find_visible(w, h, lambda t: t.startswith('Aşırı (12/sn)'))
+    check('U3 Asiri dugmesi bulundu', node is not None)
+    if node is not None:
+        E.tap(*E.center(node))
+        time.sleep(0.8)
+        toast = [n['text'] for n in app_nodes() if n['text'].startswith('Aşırı hız:')]
+        E.log('  [bilgi] uyari mesaji (Toast) dokumde: %s' % ('GORUNDU' if toast else 'gorunmedi (uiautomator toast gostermeyebilir)'))
+        time.sleep(0.8)
+    p = prefs_now()
+    check('U3 hizk=1 kaydedildi', p.get('hizk') == '1', str(p))
+    check('U3 uygulama calisiyor', alive())
+    # U4: giris yazisi ac / kapa
+    node = find_visible(w, h, lambda t: t.startswith('Ekrandaki renklerin üstüne 3 harfli kısaltma koyar'))
+    check('U4 kisa giris yazisi bulundu', node is not None and node['text'].endswith('daha fazla'))
+    if node is not None:
+        tap_node(node)
+        acik = find_visible(w, h, lambda t: t.startswith('Ekrandaki renklerin üstüne 3 harfli renk kısaltması (ya da sayı)'))
+        check('U4 dokununca tamami acildi', acik is not None and acik['text'].endswith('daha az'))
+        if acik is not None:
+            tap_node(acik)
+            kapali = find_visible(w, h, lambda t: t.startswith('Ekrandaki renklerin üstüne 3 harfli kısaltma koyar'))
+            check('U4 tekrar dokununca kapandi', kapali is not None and kapali['text'].endswith('daha fazla'))
+    # Karmasik aciklamasi: mod bilgisi Karmasik metnine gecti mi
+    node = find_visible(w, h, lambda t: t.startswith('İç içe renkler'))
+    check('U4 mod aciklamasi Karmasik metnine gecti', node is not None)
+    check('U4 uygulama calisiyor', alive())
+    # U5
+    node = find_visible(w, h, lambda t: t == 'Basit')
+    if node is not None:
+        tap_node(node)
+    seen = sweep(w, h)
+    check('U5 Basit: yogunluk menusu yine gizli', 'Simge yoğunluğu' not in seen)
+    check('U5 Basit: hiz menusu yine gizli', 'Yenileme hızı' not in seen)
+    p = prefs_now()
+    check('U5 mod=0 kaydedildi', p.get('mod') == '0', str(p))
+    crash_free('U1-U5')
+
+
+def servis_denemesi(w, h):
+    """Karmasik + Asiri ile servis: cokme yok, olcum yazisindan tarama hizi, simge geliyor mu."""
+    E.log('\n########## U6: SERVIS (Karmasik + Asiri) ##########')
+    disp = E.display_info()
+    mask, tbox = E.hud_mask(disp), E.hud_boxes(disp)
+    # ayar: Karmasik + Asiri (arayuzden)
+    node = find_visible(w, h, lambda t: t == 'Karmaşık')
+    if node is not None:
+        tap_node(node)
+    node = find_visible(w, h, lambda t: t.startswith('Aşırı (12/sn)'))
+    if node is not None:
+        E.tap(*E.center(node))
+        time.sleep(1.5)
+    p = prefs_now()
+    check('U6 ayar mod=1 hizk=1', p.get('mod') == '1' and p.get('hizk') == '1', str(p))
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    base = E.grab()
+    check('U6 sahne goruntusu alindi', base is not None)
+    if base is None:
+        return
+    E.adb('logcat', '-c')
+    ok = E.start_capture(disp)
+    check('U6 servis basladi', ok)
+    if not ok:
+        return
+    time.sleep(2)
+    H.sahne_resim(ad)
+    t0 = time.time()
+    ilk = None
+    last = None
+    texts = []
+    crops = []
+    while time.time() - t0 < 30:
+        f = E.grab()
+        if f is None:
+            continue
+        last = f
+        if ilk is None and E.nblobs(E.cellmap(f, base, mask)) >= 3:
+            ilk = round(time.time() - t0, 1)
+        if time.time() - t0 > 8 and len(crops) < 8:
+            x0, y0, x1, y1 = tbox
+            crops.append(f[y0:y1, x0:x1].copy())
+        time.sleep(1.3)
+    blobs = E.nblobs(E.cellmap(last, base, mask)) if last is not None else None
+    E.log('  [bilgi] ilk simge: %s sn; 30 sn sonunda simge sayisi (blob): %s' % (ilk, blobs))
+    try:
+        texts = E.ocr_crops(crops)
+        for t in texts[:4]:
+            E.log('  [bilgi] olcum yazisi: %r' % t.strip().replace('\n', ' | '))
+        E.log('  [bilgi] olcum ozeti: %s' % E.hud_summary(texts))
+    except Exception:  # noqa
+        E.log('  [bilgi] olcum yazisi okunamadi:\n' + traceback.format_exc())
+    check('U6 servis hala calisiyor', E.service_up())
+    check('U6 simge geldi', ilk is not None, 'ilk=%s blob=%s' % (ilk, blobs))
+    crash_free('U6')
+    E.adb('shell', 'am', 'force-stop', PKG)
+
+
+def main():
+    w, h = (int(v) for v in BOYUT.split('x'))
+    E.log('=== ARAYUZ DENEMESI: boyut=%s yogunluk=%d ===' % (BOYUT, YOGUNLUK))
+    H.setup_env(w, h, YOGUNLUK)
+    E.log(E.adb('install', '-r', SAHNE_APK, timeout=180))
+    E.adb('uninstall', PKG)
+    E.log(E.adb('install', '-r', APK_YENI, timeout=180))
+    E.sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
+    E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
+    E.sh('appops set %s PROJECT_MEDIA allow' % PKG)
+    E.adb('logcat', '-c')
+    for adim in (ui_denemesi, servis_denemesi):
+        try:
+            adim(w, h)
+        except Exception:  # noqa
+            check('%s beklenmeyen hata' % adim.__name__, False, traceback.format_exc()[-600:])
+            E.log(traceback.format_exc())
+    bad = [r for r in R if not r[1]]
+    E.log('\n=== OZET: %d madde, %d kaldi ===' % (len(R), len(bad)))
+    for ad, ok, ay in R:
+        E.log('  %s %s %s' % ('GECTI' if ok else 'KALDI', ad, ay if not ok else ''))
+    E.log('UI-KONTROL: %s (%d madde)' % ('GECTI' if not bad else 'KALDI', len(R)))
+    return 0 if not bad else 1
+
+
+# ------------------------------------------------------------------ selftest
+
+SAMPLE = '''<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" package="com.renkayirt.oyun" text="" bounds="[0,0][720,1560]">
+  <node class="android.widget.TextView" package="com.renkayirt.oyun" text="Mod" bounds="[40,300][120,350]" />
+  <node class="android.widget.RadioButton" package="com.renkayirt.oyun" text="Basit" checked="true" bounds="[40,360][300,430]" />
+  <node class="android.widget.RadioButton" package="com.renkayirt.oyun" text="Karmaşık" checked="false" bounds="[40,440][300,510]" />
+  <node class="android.widget.TextView" package="com.renkayirt.oyun" text="Net, düz renkler: bulmaca, düğme, sade ekran.  daha fazla" bounds="[40,520][680,580]" />
+  <node class="android.widget.TextView" package="com.android.systemui" text="12:00" bounds="[0,0][100,40]" />
+ </node>
+</hierarchy>'''
+
+
+def selftest():
+    ns = [n for n in parse(SAMPLE) if n['pkg'] == PKG and n['text']]
+    assert [n['text'] for n in ns][:3] == ['Mod', 'Basit', 'Karmaşık'], ns
+    assert secili_mi(ns, 'Basit') is True and secili_mi(ns, 'Karmaşık') is False and secili_mi(ns, 'Yok') is None
+    assert all(visible(n, 1560) for n in ns), [n['bounds'] for n in ns]
+    assert not visible({'bounds': (0, 1500, 10, 1550)}, 1560)      # alt cubuk bolgesi
+    assert not visible({'bounds': (0, 10, 10, 40)}, 1560)          # durum cubugu bolgesi
+    assert sig_of(ns) == sig_of(list(ns))
+    p = prefs_parse('<map><int name="mod" value="1" /><boolean name="tasarruf" value="true" /><int name="hizk" value="1" /></map>')
+    assert p == {'mod': '1', 'tasarruf': 'true', 'hizk': '1'}, p
+    assert parse('') == [] and parse('<hierarchy') == []
+    print('selftest TAMAM')
+
+
+if __name__ == '__main__':
+    if '--selftest' in sys.argv:
+        selftest()
+    else:
+        sys.exit(main())
