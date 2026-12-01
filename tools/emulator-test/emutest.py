@@ -341,12 +341,13 @@ def display_info():
 
 
 def hud_mask(disp):
-    """Yuzen dugme penceresi (urunde: x=%2 genislik, y=%20 yukseklik, boy 52dp, olcum yazisi acikken genislik 2.8 kat)."""
+    """Yuzen dugme penceresi (urunde: x=%2 genislik, y=%20 yukseklik, boy 52dp; olcum yazisi acikken genislik
+    4.6 kat = 2.8 kat ilk kutu + 1.8 kat '1 dk once' yan kutusu; ilk kutu / OCR kirpimi hud_boxes'ta 2.8 kat kalir)."""
     w, h, dens = disp
     size = round(52 * dens / 160.0)
     x0, y0 = round(w * 0.02), round(h * 0.20)
     m = 24
-    return max(0, x0 - m), max(0, y0 - m), min(w, x0 + round(size * 2.8) + m), min(h, y0 + size + m)
+    return max(0, x0 - m), max(0, y0 - m), min(w, x0 + round(size * 4.6) + m), min(h, y0 + size + m)
 
 
 def pid_of(pkg):
@@ -392,6 +393,9 @@ def parse_hud(t):
     m = re.search(r'(\d+)\s*kare\s*/\s*sn', t)
     if m:
         out['ksn'] = int(m.group(1))
+    m = re.search(r'(\d+)\s*MB', t)  # kare/sn satirinin sonundaki uygulama bellegi (PSS); yoksa eski surum
+    if m:
+        out['mb'] = int(m.group(1))
     # Eski yazi: "titreme D<n> T<n>" (toplam). 9aa98b7'den beri: "titreme/dk D<n> T<n>" (son 60 saniye).
     m = re.search(r'titreme\s*(/\s*dk)?\s*D\s*([0-9OoIl]+)\s*T\s*([0-9OoIl]+)', t)
     if m:
@@ -665,6 +669,8 @@ def selftest():
     # olcum yazisi ayristirma (OCR bazen 0 yerine O okur)
     p = parse_hud('tarama 25.4 ms\n2.0 tarama/sn\n5 kare/sn 25.0\u00b0\ntitreme DO T12\nson -')
     assert p == {'ms': 25.4, 'tsn': 2.0, 'ksn': 5, 'D': 0, 'T': 12}, p
+    p2 = parse_hud('tarama 25.4 ms\n2.0 tarama/sn\n5 kare/sn 25.0\u00b0 183MB\ntitreme/dk D0 T2\nson -')
+    assert p2 == {'ms': 25.4, 'tsn': 2.0, 'ksn': 5, 'mb': 183, 'D': 0, 'T': 2, 'dk': True}, p2
     assert parse_hud('bos metin') is None
     hs = hud_summary(['tarama 21.8 ms\n0.0 tarama/sn\n4 kare/sn\ntitreme D0 T1', 'tarama 21.8 ms\n1.0 tarama/sn\n6 kare/sn\ntitreme D0 T4'])
     assert hs['tarama_sn'] == 0.5 and hs['kare_sn'] == 5.0 and hs['T_artis'] == 3 and hs['D_artis'] == 0, hs
