@@ -14,3 +14,17 @@ Sahneler ve ölçülenler:
 Notlar:
 - Emülatör Xiaomi telefonun yerine geçmez. Sıcaklık, pil ve HyperOS bunda ölçülmez; mutlak süreler (ms) emülatöre özgüdür, eski/yeni karşılaştırması anlamlıdır.
 - Ekran görüntüleri küçültülüp `IMG:` satırları olarak (base64) günlüğe yazılır.
+
+## Hata avı (hunt.py) — oyun benzeri sahnede dört soru
+
+`emutest.py` düz renkli sahnelerde eski/yeni karşılaştırır. `hunt.py` ise **oyun benzeri** sahnede (parlak toplar, top yığını, blok ızgarası; `make_scene.py` ile kendi çizimimiz, telifsiz) şunu sorar:
+
+- **F – Titreme:** eski/yeni, nefes alan (canlı) ve yavaş hareketli sahnede simge haritası oynuyor mu?
+- **P – Konum:** her simge, resimdeki *gerçek* öge konumuna yakın mı? Tam ekran, 3 tuşlu gezinme, hareketli gezinme çubuğu, kesik (notch) ve 3 ekran boyutu (720x1280, 720x1560, 1080x2400). Sonuç: üst/orta/alt kayma (px), yanlış ve eksik simge.
+- **L – Uzun koşu:** YENI 8 dakika (8 x 60 sn) çalışınca CPU, bellek, tarama hızı, titreme bozuluyor mu?
+- **S – Başlatma:** soğuk başlatınca simgeler geliyor mu? (YENI 40, ESKI 16 deneme; YENI'de `patch_diag.py` ile eklenen RADIAG tanı günlüğü.)
+
+Dosyalar: `make_scene.py` (sahne + gerçek konum JSON), `sahne/` (resim kipi: `--es resim oyun_1_720x1280.png`), `hunt.py`, `patch_diag.py` (yalnız test kopyasına günlük ekler), `mock_run.py` (emülatör olmadan sahte adb ile akışı dener: `python3 make_scene.py --toplu /tmp/mockassets /tmp/gt 720x1280 1,2 && python3 mock_run.py F,P,L,S`).
+İş akışı 4 işi paralel koşar (matrix). Günlükte `BULGU F/P/L/S` satırları sonucu özetler.
+
+Bilinen bulgu (bilgisayarda, gerçek sınıflarla): ESKI sürümde tamamen sabit ekranda simgeler hiç çıkmayabiliyor — yeni öge 2 taramada onaylanır, ikinci tarama ise "kare aynı" diye atlanıyordu. YENI'de onay bekleyen simge için ek tarama hakkı var.

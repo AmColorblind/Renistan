@@ -1,17 +1,21 @@
 name: Emulator testi
 
-# Urun APK'sina bir sey eklemez. Ayri bir sahne uygulamasi + emulator ile eski ve yeni surumu karsilastirir.
+# Urun APK'sina bir sey eklemez. Ayri bir sahne uygulamasi + emulator ile eski ve yeni surumu dener.
 # Sonuclar yazi olarak is gunlugune basilir (tools/emulator-test/README.md).
+# Dort is paralel kosar (matrix): her biri kendi emulatorunu acar.
 
 on:
   workflow_dispatch:
     inputs:
-      repeat:
-        description: 'Eski/yeni tur sayisi (0: sahne olcumlerini atla)'
-        default: '2'
-      starts:
-        description: 'Soguk baslatma denemesi (surum basina)'
-        default: '3'
+      starts_yeni:
+        description: 'Soguk baslatma denemesi, YENI surum (baslatma isi)'
+        default: '40'
+      starts_eski:
+        description: 'Soguk baslatma denemesi, ESKI surum (baslatma isi)'
+        default: '16'
+      uzun_pencere:
+        description: 'Uzun kosu: 60 sn''lik pencere sayisi'
+        default: '8'
   push:
     paths:
       - 'tools/emulator-test/**'
@@ -19,8 +23,17 @@ on:
 
 jobs:
   emulator:
+    name: ${{ matrix.ad }}
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 130
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ad: 'titreme-konum-uzun', faz: 'F,P,L', boyut: '720x1280', yogunluk: '320', deadline: '85' }
+          - { ad: 'baslatma', faz: 'S', boyut: '720x1280', yogunluk: '320', deadline: '85' }
+          - { ad: 'konum-1080x2400', faz: 'P', boyut: '1080x2400', yogunluk: '420', deadline: '40' }
+          - { ad: 'konum-720x1560', faz: 'P', boyut: '720x1560', yogunluk: '320', deadline: '40' }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +51,20 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Python paketleri ve analiz denemesi
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-numpy python3-pil python3-scipy tesseract-ocr
+          tesseract --version | head -1
+          python3 -c "import numpy, PIL, scipy; print('numpy', numpy.__version__, 'PIL', PIL.__version__, 'scipy', scipy.__version__)"
+          python3 tools/emulator-test/emutest.py --selftest
+          python3 tools/emulator-test/hunt.py --selftest
+
+      - name: Oyun benzeri sahneleri uret (kendi cizimimiz, telifsiz)
+        run: |
+          python3 tools/emulator-test/make_scene.py --toplu tools/emulator-test/sahne/app/src/main/assets /tmp/gt 720x1280,720x1560,1080x2400 1,2
+          ls -la tools/emulator-test/sahne/app/src/main/assets /tmp/gt
+
       - name: APK derle (yeni = bu surum, eski = 8639e7c, sahne)
         run: |
           mkdir -p /tmp/apks
@@ -51,21 +78,23 @@ jobs:
           ls -la /tmp/apks
           git log --oneline -1
 
+      - name: APK derle (yeni + tani gunlugu; yalniz baslatma isi)
+        if: matrix.faz == 'S'
+        continue-on-error: true
+        run: |
+          git worktree add /tmp/yenidiag HEAD
+          python3 tools/emulator-test/patch_diag.py /tmp/yenidiag/app/src/main/java/com/renkayirt/oyun/CaptureService.java
+          (cd /tmp/yenidiag && gradle assembleDebug --no-daemon)
+          cp /tmp/yenidiag/app/build/outputs/apk/debug/*.apk /tmp/apks/yenidiag.apk
+          ls -la /tmp/apks
+
       - name: KVM izni
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Python paketleri
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq python3-numpy python3-pil python3-scipy tesseract-ocr
-          tesseract --version | head -1
-          python3 -c "import numpy, PIL, scipy; print('numpy', numpy.__version__, 'PIL', PIL.__version__, 'scipy', scipy.__version__)"
-          python3 tools/emulator-test/emutest.py --selftest
-
-      - name: Emulatorde test
+      - name: Emulatorde hata avi
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -73,7 +102,12 @@ jobs:
           arch: x86_64
           profile: pixel
           disable-animations: true
-          script: python3 tools/emulator-test/emutest.py
+          script: python3 tools/emulator-test/hunt.py
         env:
-          REPEAT: ${{ github.event.inputs.repeat || '2' }}
-          STARTS: ${{ github.event.inputs.starts || '3' }}
+          FAZ: ${{ matrix.faz }}
+          BOYUT: ${{ matrix.boyut }}
+          YOGUNLUK: ${{ matrix.yogunluk }}
+          DEADLINE_MIN: ${{ matrix.deadline }}
+          STARTS_YENI: ${{ github.event.inputs.starts_yeni || '40' }}
+          STARTS_ESKI: ${{ github.event.inputs.starts_eski || '16' }}
+          UZUN_PENCERE: ${{ github.event.inputs.uzun_pencere || '8' }}

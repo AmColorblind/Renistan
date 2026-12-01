@@ -3,3 +3,7 @@ build/
 local.properties
 .idea/
 *.iml
+
+__pycache__/
+*.pyc
+tools/emulator-test/sahne/app/src/main/assets/
