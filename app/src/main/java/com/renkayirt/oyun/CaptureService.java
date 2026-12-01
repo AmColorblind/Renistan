@@ -83,6 +83,8 @@ public class CaptureService extends Service {
     private boolean gateOpen;
     private int gateCalm, gateTries;
     private long noClearUntil;           // bu ana kadar buyuk degisim simgeleri silmez (video / surekli hareket)
+    private boolean settled = true;      // son simge degisiminden sonra yansima suresi dolunca bir "oturma taramasi" yapildi mi
+    private long settleAt;               // oturma taramasinin zamani
     private int quietScans;              // ust uste kac taramada ne ekran ne simgeler degisti
     private float[] drawnPacked = ChangeClock.EMPTY; // simdi ekranda cizili simgeler (ChangeClock.pack)
     private volatile int emptyStreak;
@@ -572,7 +574,8 @@ public class CaptureService extends Service {
 
     /** Tum simgeleri, izleri ve ekran degisim saatini sil (bg thread). */
     private void clearAll() {
-        clock.reset(ChangeClock.EMPTY);
+        clock.reset(ChangeClock.EMPTY, SystemClock.uptimeMillis());
+        settled = true;
         drawnPacked = ChangeClock.EMPTY;
         quietScans = 0;
         emptyStreak = 0;
@@ -619,7 +622,7 @@ public class CaptureService extends Service {
             if (photo != lastPhoto) {
                 // mod degisti: eski simgeleri, izleri ve ekran ozetini sil
                 lastPhoto = photo;
-                clock.reset(ChangeClock.EMPTY);
+                clock.reset(ChangeClock.EMPTY, now);
                 drawnPacked = ChangeClock.EMPTY;
                 quietScans = 0;
                 emptyStreak = 0;
@@ -638,7 +641,7 @@ public class CaptureService extends Service {
             if (needRef) {
                 // simgeler acildi / yakalama geri geldi: ekran degisim saati bastan baslasin
                 needRef = false;
-                clock.reset(ChangeClock.EMPTY);
+                clock.reset(ChangeClock.EMPTY, now);
                 drawnPacked = ChangeClock.EMPTY;
                 quietScans = 0;
                 pendTries = 0;
@@ -670,7 +673,7 @@ public class CaptureService extends Service {
                 }
             }
             // Ekran degisti mi: son bilinen kareyle karsilastir (kendi simgelerimizin degisen yerleri ve dugme bolgesi haric)
-            int nflag = clock.diff(pixels, firstRow, bx0, by0, bx1, by1);
+            int nflag = clock.diff(pixels, firstRow, bx0, by0, bx1, by1, now);
             int roiPx = (capH - firstRow) * capW;
             if (gateOpen && !photo && clock.hasRef() && now >= noClearUntil
                     && nflag > (int) (ChangeClock.CLEAR_FRAC * roiPx)) {
@@ -695,7 +698,10 @@ public class CaptureService extends Service {
             boolean sceneChanged = nflag > ChangeClock.SCENE_THR;
             // Ekran degismedi + simgelerimiz oturdu (son 2 taramada degismedi) -> bos yere tarama yapma.
             // Tek istisna: onay bekleyen simge varsa (yeni simge 2 taramada onaylanir) en cok 6 kez daha tara
-            boolean skip = !sceneChanged && quietScans >= 2;
+            // Simgeler degisti ve yansima suresi doldu ama o zamandan beri taranmadi: bir kez daha tara. Simge kalkarken eski simge
+            // goruntude birkac kare daha kalir; son tarama o karelerden birine denk gelmis olabilir, oturma taramasi temiz ekrani gorur.
+            boolean settleDue = !settled && now >= settleAt;
+            boolean skip = !sceneChanged && quietScans >= 2 && !settleDue;
             if (skip && stabilizer.hasPending() && pendTries < 6) {
                 skip = false;
                 pendTries++;
@@ -703,6 +709,7 @@ public class CaptureService extends Service {
                 pendTries = 0;
             }
             if (skip) return true;
+            if (settleDue) settled = true;
             clock.commit(stabilizer.scanNo() + 1, pixels);
 
             float[] a = discsA;
@@ -732,10 +739,10 @@ public class CaptureService extends Service {
             List<Detector.Item> items = photo ? stabilizer.update(raw, true) : stabilizer.update(raw);
             statDetNs += System.nanoTime() - td0;
             statScans++;
-            clock.endScan(all);
+            clock.endScan(all, now);
             if (saveMode && raw.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
                 // tasarruf modunda tek bos kare (yeniden baglanma sonrasi) simgeleri silmesin
-                clock.advance(drawnPacked);
+                clock.advance(drawnPacked, now);
                 quietScans = 0;
                 lastCostMs = SystemClock.uptimeMillis() - t0;
                 return true;
@@ -761,9 +768,11 @@ public class CaptureService extends Service {
             if (symbolsOn && changed) {
                 overlay.update(items, capW, capH, style, sf, bdg, plate);
                 drawnPacked = ChangeClock.pack(items, sf);
+                settled = false;
+                settleAt = now + ChangeClock.WINDOW_MS + 60;
             }
-            if (lookChanged) clock.reset(drawnPacked); // tum simgelerin gorunumu degisti: ekran degisim saati bastan
-            else clock.advance(drawnPacked);
+            if (lookChanged) clock.reset(drawnPacked, now); // tum simgelerin gorunumu degisti: ekran degisim saati bastan
+            else clock.advance(drawnPacked, now);
             if (changed || sceneChanged) quietScans = 0;
             else quietScans++;
             if (changed) pendTries = 0; // simgeler degisti: yeni durum icin ek tarama hakki yenilenir

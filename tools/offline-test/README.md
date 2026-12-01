@@ -1,0 +1,40 @@
+# Çevrimdışı test düzeneği (bilgisayarda, telefonsuz, emülatörsüz)
+
+Ürün APK'sına hiçbir şey eklemez. Telefondaki `CaptureService.processFrame` akışının bir kopyasını **gerçek** `Detector`, `PhotoDetector`, `Stabilizer`, `ChangeClock` sınıflarıyla çalıştırır: bir ekran görüntüsünü "ekran" sayar, bulunan simgeleri gerçek saydamlıkla üstüne çizer (telefondaki gibi kendi simgemiz yakalanan görüntüye girer) ve tekrar tarar. Android SDK gerekmez, yalnız JDK (11+) yeter. Bir senaryo ≈ 1–10 sn; emülatör testi ≈ 1 saat.
+
+**Neden var:** sabit ekranda yanıp sönme, ekran değişince kalıcı hayalet / eksik simge, büyük simge boyutunda kaçırma gibi kusurlar telefonda gözle görülür ama bulunması zordur. Burada aynı ekranı yüzlerce kez, gecikmeli yansıma, gürültü ve ani değişimle tararız; sonuç sayıdır.
+
+## Çalıştırma
+```
+tools/offline-test/build.sh /tmp/offline-test          # derle (ürün kaynağından)
+tools/offline-test/run-suite.sh /tmp/offline-test RESIM_DIZINI [sonuc.txt]
+tools/offline-test/run-fuzz.sh  /tmp/offline-test 3 4 SYN1=a.png SYN2=b.png
+tools/offline-test/sweep-size.sh /tmp/offline-test a.png b.png
+```
+`RESIM_DIZINI` en az 2 ekran görüntüsü içermeli. **Gerçek oyun ekran görüntüleri depoya KONMAZ (telif)**; depoda yalnız kendi ürettiğimiz sahneler kullanılır: `python3 tools/emulator-test/make_scene.py --toplu /tmp/sahneler /tmp/gt 720x1280 1,2` (yalnız `oyun_*_720x1280.png` dosyalarını bir dizine koy). Gerçek ekran görüntüleriyle denemek isteyen onları depo dışında tutar.
+
+Eski akışı karşılaştırmak için: `NOGATE=1 NOCLEAR=1 NOSETTLE=1` (ekran oturma kapısı, büyük değişimde silme ve oturma taraması kapalı; değişkenin **var olması** yeter, `=0` yazmak da kapatır) ya da `mod=base`. Eski bir sürümü ölçmek için `SRC=<eski kaynak dizini> build.sh /tmp/eski`.
+
+## Ne ölçer (çıktı sütunları)
+`ilk son temiz fazla eksik | tarama atlanan | degisim titreyen a/b | D T`
+- **temiz**: simgesiz ekranın tespiti = "doğru". **fazla / eksik**: son gösterilen liste bundan farkı. 
+- **titreyen a/b**: sabit ekranda toplam b simgeden a'sı yanıp söndü (0 olmalı). **degisim**: onaydan sonra liste kaç kez değişti.
+- **D / T**: ürünün kendi sayaçları (aynı yerde sınıf değişimi / iz kaybı; sabit ekranda 0 olmalı).
+- **tarama / atlanan**: kaç karede ağır tarama yapıldı (düşük = pil için iyi).
+- **olay sonrası (tarama:fazla/eksik)**: ekran değişiminden N tarama sonra fark; sonunda `0/0` olmalı (kalıcı hayalet yok).
+
+`run-suite.sh` son satırda `KONTROL: GECTI` ya da `KALDI` yazar (çıkış kodu 0/1): sabit ekranda titreyen = D = T = 0 ve ekran geçişlerinin sonunda fazla = eksik = 0 olmalı. `.github/workflows/offline-test.yml` bunu ürün kodu değişince otomatik çalıştırır.
+
+## Senaryolar
+- **Sabit ekran** (gürültülü; yansıma gecikmesi `lag=0/1` ve `fl=2/4` kare), **simge boyutu** (%120/%130), **ekran geçişi** (A→B, ani ve 5 karede solarak), **hareketli küçük nesne**, **fotoğraf modu** (3 yoğunluk).
+- **Geçmişe bağımlılık (fuzz, `run-fuzz.sh`)**: (A → yerel olay → B) sonunda gösterilenler, B'den başlayanla aynı mı? Olay: sil, boya, renk kanalı değiş-tokuşu, kaydır. Ölçüt: `TOPLAM / BOZUK / TOPLAM_FARK`.
+
+## Gecikmeli yansıma (capture lag)
+Telefonda çizdiğimiz simge yakalanan görüntüye **birkaç kare sonra** girer (emülatörde ≥2 işlenen kare). Eskiden bu, sabit ekranda simgenin "kendi kendini" değiştirip yanıp sönmesine yol açıyordu. Düzeltme `ChangeClock`'ta: son `WINDOW_MS` (1000 ms) içinde çizilen her simge listesi "belirsiz" sayılır, yalnız hepsinde bulunan simgeler maske olarak güvenilir; çizimden sonra kirli kalan pikseller o pencere boyunca silinmez; pencere kapanınca bir **oturma taraması** (`settleDue`, `CaptureService` ile aynı) yapılır. `fl=N` bunu sınar (N kare gecikme), `win=ms` pencereyi değiştirir.
+
+**Bilinen sınır:** `fl≥3`te ekran geçişinden 40 tarama sonra 1–3 öge eksik/fazla kalabilir (fl≤2'de 0/0). Telefondaki gerçek gecikme bilinmiyor; emülatör ≥2.
+
+## Dürüst sınırlar
+- Ekran görüntüsü + sentetik hareket: gerçek video, gerçek compositor gecikmesi, HyperOS, ısı yok. Son hakem telefon.
+- `StaticLoop3.java` içindeki kapı / temizleme / atlama mantığı `CaptureService` ile **elle senkron** tutulan bir kopyadır: `CaptureService.processFrame` değişince buradaki akış da güncellenmeli.
+- Disk dizisi uzunluğu (`Detector.DISC`) ve alanları değişince `StaticLoop3` ile `CaptureService` aynı anda güncellenmeli.

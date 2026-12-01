@@ -1,0 +1,64 @@
+name: Cevrimdisi test
+
+# Urun APK'sina bir sey eklemez. Detector / Stabilizer / ChangeClock siniflarini, kendi urettigimiz oyun benzeri
+# sahnelerde (tools/emulator-test/make_scene.py) bilgisayarda dener: sabit ekranda yanip sonme, ekran gecisinde kalici
+# hayalet / eksik simge, yerel olaylarda gecmise bagimlilik, buyuk simge boyutu. Ayrinti: tools/offline-test/README.md
+# Kirmizi = gerileme. Yaklasik 4-6 dakika.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'app/src/main/java/**'
+      - 'tools/offline-test/**'
+      - 'tools/emulator-test/make_scene.py'
+      - '.github/workflows/offline-test.yml'
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Python paketleri
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-numpy python3-pil python3-scipy
+
+      - name: Oyun benzeri sahneleri uret (kendi cizimimiz, telifsiz)
+        run: |
+          python3 tools/emulator-test/make_scene.py --toplu /tmp/assets /tmp/gt 720x1280 1,2
+          mkdir -p /tmp/scn
+          cp /tmp/assets/oyun_1_720x1280.png /tmp/assets/oyun_2_720x1280.png /tmp/scn/
+          ls -la /tmp/scn
+
+      - name: Derle
+        run: tools/offline-test/build.sh /tmp/offline-test
+
+      - name: Takim (sabit ekran, boyut, gecis, solma, hareket, fotograf)
+        run: |
+          set +e
+          tools/offline-test/run-suite.sh /tmp/offline-test /tmp/scn /tmp/suite.txt > /tmp/suite_kontrol.txt
+          echo "cikis=$?" >> /tmp/suite_kontrol.txt
+          cat /tmp/suite.txt
+          cat /tmp/suite_kontrol.txt
+          exit 0
+
+      - name: Rastgele yerel olaylar (gecmise bagimlilik)
+        run: |
+          set +e
+          tools/offline-test/run-fuzz.sh /tmp/offline-test 3 3 SYN1=/tmp/scn/oyun_1_720x1280.png SYN2=/tmp/scn/oyun_2_720x1280.png | tee /tmp/fuzz.txt
+          exit 0
+
+      - name: Sonuc (kirmizi = gerileme)
+        run: |
+          grep -h "KONTROL" /tmp/suite.txt
+          grep -h "TOPLAM" /tmp/fuzz.txt
+          grep -q "KONTROL: GECTI" /tmp/suite.txt
+          grep -q "BOZUK 0 " /tmp/fuzz.txt

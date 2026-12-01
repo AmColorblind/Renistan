@@ -50,7 +50,16 @@ final class ChangeClock implements Stabilizer.Probe {
     private boolean hasRef;
     private boolean anyDirty;
     private int firstRow;
-    private final float[][] ring = {EMPTY, EMPTY, EMPTY}; // son 3 taramadaki cizili listeler (0 = en yeni)
+    /**
+     * Simge cizildikten sonra yakalanan karede gorunmesi icin taninan sure (ms). Cizimden yansimaya gercek cihazda 1-3 kare
+     * (kare basi >= 165 ms) gecebilir (emulatorde daha cok). Bu sure boyunca kendi simgemizin belirmesi / kaybolmasi
+     * "ekran degisti" sayilmaz; yoksa simge yansidiginda program kendi simgesini ekran degisimi sanip yeniden tarar, yanip soner.
+     */
+    static long WINDOW_MS = 1000;
+    private static final int EV_MAX = 12;
+    private final float[][] evList = new float[EV_MAX][]; // son cizim olaylari: cizilen liste (0 = en yeni)
+    private final long[] evTime = new long[EV_MAX];       // olayin zamani (ms)
+    private int evN;
 
     ChangeClock(int w, int h) {
         this.w = w;
@@ -61,6 +70,9 @@ final class ChangeClock implements Stabilizer.Probe {
         dirty = new boolean[n];
         mark = new boolean[n];
         flagged = new int[n];
+        evList[0] = EMPTY;
+        evTime[0] = Long.MIN_VALUE / 4;
+        evN = 1;
     }
 
     /** Cizili liste: simge dairelerini ve boyutlarini sabit bir dizide tutar. */
@@ -86,20 +98,41 @@ final class ChangeClock implements Stabilizer.Probe {
      * Her sey degismis sayilsin (mod / acma-kapama / stil degisti): bir sonraki karede tum ekran "degisti" olur.
      * cur: o an cizili liste. Bos degilse 2 tarama boyunca "belirsiz" sayilir (gorunumu yeni degismis olabilir).
      */
-    void reset(float[] cur) {
+    void reset(float[] cur, long now) {
         hasRef = false;
         anyDirty = false;
         nflag = 0;
-        ring[0] = cur.length == 0 ? EMPTY : cur;
-        ring[1] = EMPTY;
-        ring[2] = EMPTY;
+        evList[0] = EMPTY;
+        evTime[0] = Long.MIN_VALUE / 4;
+        evN = 1;
+        if (cur.length > 0) evPush(cur, now); // gorunumu yeni degismis olabilir: pencere boyunca "belirsiz"
     }
 
-    /** Tarama bitti: simdiki cizili listeyi halkaya ekle (atlanan kareler halkayi kaydirmaz). */
-    void advance(float[] cur) {
-        ring[2] = ring[1];
-        ring[1] = ring[0];
-        ring[0] = cur;
+    private void evPush(float[] cur, long now) {
+        int n = Math.min(evN, EV_MAX - 1);
+        for (int k = n; k > 0; k--) {
+            evList[k] = evList[k - 1];
+            evTime[k] = evTime[k - 1];
+        }
+        evList[0] = cur;
+        evTime[0] = now;
+        evN = n + 1;
+    }
+
+    /** Pencereden eski olaylari at: pencere icindekiler + pencerenin hemen oncesindeki (o sirada gorunen) durum kalir. */
+    private void evPrune(long now) {
+        for (int k = 0; k < evN; k++) {
+            if (evTime[k] <= now - WINDOW_MS) {
+                evN = k + 1;
+                return;
+            }
+        }
+    }
+
+    /** Tarama bitti: cizili liste degistiyse yeni bir cizim olayi say (atlanan kareler ve ayni liste olay uretmez). */
+    void advance(float[] cur, long now) {
+        if (evN == 0 || (evList[0] != cur && !Arrays.equals(evList[0], cur))) evPush(cur, now);
+        evPrune(now);
     }
 
     private static boolean same(float[] s, int i, float[] t, int j) {
@@ -128,16 +161,19 @@ final class ChangeClock implements Stabilizer.Probe {
     }
 
     /** Son 3 listede birebir ayni olmayan simgelerin dairelerini isaretler. Isaretlenen varsa true. */
-    private boolean markUncertain() {
-        float[] a = ring[0], b = ring[1], c = ring[2];
-        if (a == b && b == c) return false;
-        if (Arrays.equals(a, b) && Arrays.equals(b, c)) return false;
+    private boolean markUncertain(long now) {
+        evPrune(now);
+        int n = evN;
+        if (n <= 1) return false; // pencere icinde cizim degismedi: gorunen liste belli
         boolean any = false;
-        for (int k = 0; k < 3; k++) {
-            float[] s = ring[k];
-            float[] o1 = ring[(k + 1) % 3], o2 = ring[(k + 2) % 3];
+        for (int k = 0; k < n; k++) {
+            float[] s = evList[k];
             for (int i = 0; i + STRIDE <= s.length; i += STRIDE) {
-                if (has(o1, s, i) && has(o2, s, i)) continue;
+                boolean everywhere = true;
+                for (int m = 0; m < n && everywhere; m++) {
+                    if (m != k && !has(evList[m], s, i)) everywhere = false;
+                }
+                if (everywhere) continue;
                 if (!any) {
                     Arrays.fill(mark, false);
                     any = true;
@@ -153,11 +189,11 @@ final class ChangeClock implements Stabilizer.Probe {
      * Kendi simgelerimizin belirsiz daireleri ve dugme bolgesi (bx0..bx1, by0..by1) degisim sayilmaz.
      * Donus: degisen piksel sayisi. Referans yoksa tum ekran sayilir.
      */
-    int diff(int[] frame, int firstRow, int bx0, int by0, int bx1, int by1) {
+    int diff(int[] frame, int firstRow, int bx0, int by0, int bx1, int by1, long now) {
         this.firstRow = firstRow;
         nflag = 0;
         if (!hasRef) return n;
-        boolean unc = markUncertain();
+        boolean unc = markUncertain(now);
         for (int y = firstRow; y < h; y++) {
             boolean band = y >= by0 && y < by1;
             int o = y * w;
@@ -207,15 +243,31 @@ final class ChangeClock implements Stabilizer.Probe {
      * Tarama bitti: simge dairelerimizin (bu taramada maskelenenler: Detector.DISC float'luk gruplar; x, y, simge yaricapi, dolgu yaricapi ...)
      * DISINDAKI piksellerde "degisti ama temiz gorulmedi" isareti kalkar. Dairelerin ici o an gorulemedi sayilir.
      */
-    void endScan(float[] discs) {
+    void endScan(float[] discs, long now) {
         if (!anyDirty) return;
-        if (discs.length < Detector.DISC) {
+        evPrune(now);
+        Arrays.fill(mark, false);
+        boolean any = false;
+        for (int q = 0; q + Detector.DISC <= discs.length; q += Detector.DISC) {
+            markDisc(discs[q], discs[q + 1], discs[q + 3] + 1f);
+            any = true;
+        }
+        if (evN > 1) {
+            // Cizimi yeni degisen listelerin dairelerinde (kalkan / yeni cikan simge) eski simge hala gorunuyor olabilir
+            // (yansima gecikmesi): oraya "temiz goruldu" demeyiz, yoksa simge kalkinca yerindeki yeni oge hic izlenemez.
+            for (int k = 0; k < evN; k++) {
+                float[] s = evList[k];
+                for (int i = 0; i + STRIDE <= s.length; i += STRIDE) {
+                    markDisc(s[i + 1], s[i + 2], s[i + 4] + 1f);
+                    any = true;
+                }
+            }
+        }
+        if (!any) {
             Arrays.fill(dirty, false);
             anyDirty = false;
             return;
         }
-        Arrays.fill(mark, false);
-        for (int q = 0; q + Detector.DISC <= discs.length; q += Detector.DISC) markDisc(discs[q], discs[q + 1], discs[q + 3] + 1f);
         for (int i = 0; i < n; i++) {
             if (!mark[i]) dirty[i] = false;
         }
