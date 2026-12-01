@@ -95,6 +95,26 @@ final class ChangeClock implements Stabilizer.Probe {
     }
 
     /**
+     * Kare (neredeyse) tamamen siyah mi? Yakalama yeniden baglanirken ya da korumali icerikte tek tuk siyah / bos kare gelebilir;
+     * bu "ekran bastan sona degisti" sayilip tum simgeleri silmesin diye CaptureService once birkac kare bekler.
+     * 16x16 noktadan en az %98'i siyahsa (en buyuk kanal <= 6) true. Yalniz buyuk degisimde (seyrek) cagrilir.
+     */
+    boolean blank(int[] frame) {
+        int y0 = Math.max(0, Math.min(firstRow, h - 1));
+        int sy = Math.max(1, (h - y0) / 16), sx = Math.max(1, w / 16);
+        int tot = 0, dark = 0;
+        for (int y = y0 + sy / 2; y < h; y += sy) {
+            int o = y * w;
+            for (int x = sx / 2; x < w; x += sx) {
+                int p = frame[o + x];
+                tot++;
+                if (((p >> 16) & 255) <= 6 && ((p >> 8) & 255) <= 6 && (p & 255) <= 6) dark++;
+            }
+        }
+        return tot > 0 && dark * 100 >= tot * 98;
+    }
+
+    /**
      * Her sey degismis sayilsin (mod / acma-kapama / stil degisti): bir sonraki karede tum ekran "degisti" olur.
      * cur: o an cizili liste. Bos degilse 2 tarama boyunca "belirsiz" sayilir (gorunumu yeni degismis olabilir).
      */

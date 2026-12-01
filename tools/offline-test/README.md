@@ -32,6 +32,8 @@ Eski akışı karşılaştırmak için: `NOGATE=1 NOCLEAR=1 NOSETTLE=1` (ekran o
 ## Gecikmeli yansıma (capture lag)
 Telefonda çizdiğimiz simge yakalanan görüntüye **birkaç kare sonra** girer (emülatörde ≥2 işlenen kare). Eskiden bu, sabit ekranda simgenin "kendi kendini" değiştirip yanıp sönmesine yol açıyordu. Düzeltme `ChangeClock`'ta: son `WINDOW_MS` (1000 ms) içinde çizilen her simge listesi "belirsiz" sayılır, yalnız hepsinde bulunan simgeler maske olarak güvenilir; çizimden sonra kirli kalan pikseller o pencere boyunca silinmez; pencere kapanınca bir **oturma taraması** (`settleDue`, `CaptureService` ile aynı) yapılır. `fl=N` bunu sınar (N kare gecikme), `win=ms` pencereyi değiştirir.
 
+**Bozuk / siyah kare (`gl=S:L[:P]`):** yakalama yeniden bağlanırken tek tük siyah kare gelebilir (emülatörde uzun koşuda simgelerin birkaç saniye tamamen kaybolması bununla uyumlu; telefonda görülüp görülmediği BİLİNMİYOR). Eskiden %15'ten fazla değişim hemen tüm simgeleri siliyordu: 40 karede bir siyah kare → 50/50 simge yanıp sönüyordu. Şimdi büyük değişim **ardışık 2 karede** (siyah kareyse 4) sürerse silinir (`CaptureService.bigSeen`, `ChangeClock.blank`); gerçek ekran geçişinde silme bir kare (≈ 165 ms) geç olur. `NOPERSIST=1` kuralı kapatır.
+
 **Bilinen sınır:** `fl≥3`te ekran geçişinden 40 tarama sonra 1–3 öge eksik/fazla kalabilir (fl≤2'de 0/0). Telefondaki gerçek gecikme bilinmiyor; emülatör ≥2.
 
 ## Dürüst sınırlar

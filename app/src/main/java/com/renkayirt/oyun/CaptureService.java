@@ -83,6 +83,7 @@ public class CaptureService extends Service {
     private boolean gateOpen;
     private int gateCalm, gateTries;
     private long noClearUntil;           // bu ana kadar buyuk degisim simgeleri silmez (video / surekli hareket)
+    private int bigSeen;                 // ust uste kac karede ekran buyuk degisti (tek bozuk / siyah kare tum simgeleri silmesin)
     private boolean settled = true;      // son simge degisiminden sonra yansima suresi dolunca bir "oturma taramasi" yapildi mi
     private long settleAt;               // oturma taramasinin zamani
     private int quietScans;              // ust uste kac taramada ne ekran ne simgeler degisti
@@ -575,6 +576,7 @@ public class CaptureService extends Service {
     /** Tum simgeleri, izleri ve ekran degisim saatini sil (bg thread). */
     private void clearAll() {
         clock.reset(ChangeClock.EMPTY, SystemClock.uptimeMillis());
+        bigSeen = 0;
         settled = true;
         drawnPacked = ChangeClock.EMPTY;
         quietScans = 0;
@@ -677,10 +679,17 @@ public class CaptureService extends Service {
             int roiPx = (capH - firstRow) * capW;
             if (gateOpen && !photo && clock.hasRef() && now >= noClearUntil
                     && nflag > (int) (ChangeClock.CLEAR_FRAC * roiPx)) {
+                // Tek bozuk / siyah kare (ornegin yakalama yeniden baglanirken) tum simgeleri silmesin: gercek ekran degisimi
+                // birkac kare surer. Ust uste 2 karede (siyah kareyse 4) buyuk degisim varsa sil; ilk karede referansa dokunmadan bekle.
+                bigSeen++;
+                if (bigSeen < (clock.blank(pixels) ? 4 : 2)) return true;
+                bigSeen = 0;
                 clearAll(); // ekran bastan sona degisiyor: eski simgeler artik yanlis, sifirdan basla
                 gateOpen = false;
                 gateCalm = 0;
                 gateTries = 0;
+            } else {
+                bigSeen = 0;
             }
             if (!gateOpen) {
                 // Ekran ust uste GATE_CALM karede neredeyse hic degismemis olmali (ilk kare referanstir, sayilmaz)

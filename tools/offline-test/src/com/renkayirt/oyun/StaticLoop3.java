@@ -28,6 +28,7 @@ import java.util.List;
  *   fl=N       : N KARE gecikme (atlanan kareler dahil; gercek cihaza daha yakin). Verilirse lag= yok sayilir
  *   fms=N      : yapay saatte kare basi ms (varsayilan 165 = uygulamanin en kucuk tarama araligi); win=N: simge belirme penceresi (ms)
  *   at=N + (scene2=resim | erase=x0,y0,x1,y1 | fill=x0,y0,x1,y1,RRGGBB | swap=x0,y0,x1,y1 | shift=dy) : N. karede ekran degisir
+ *   gl=S:L[:P] : yakalamadan gelen bozuk (siyah) kareler: S. karede baslar, L kare surer, her P karede tekrarlanir (yoksa bir kez)
  *   fade=K     : degisim K karede yavas solarak olur
  *   mod=prod   : urundeki akis (varsayilan); mod=base: eski akis (tam ozet esitligi)
  *   gate=0 / clear=0 (ya da NOGATE / NOCLEAR ortam degiskeni): ekran oturma kapisini / buyuk degisimde silmeyi kapat
@@ -155,7 +156,7 @@ public class StaticLoop3 {
         PLATE = false;
         String mod = "base";
         int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
-        boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165;
+        boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
         float wx0 = -1, wy0 = -1, wr0 = 0; boolean gateOn = System.getenv("NOGATE") == null, clearOn = System.getenv("NOCLEAR") == null;
         String dump = null; String scene2 = null, erase = null, swap = null, fill = null; int at = -1, shiftDy = 0, fade = 0;
         for (int i = 7; i < a.length; i++) {
@@ -172,6 +173,7 @@ public class StaticLoop3 {
             else if (a[i].startsWith("fl=")) fl = Integer.parseInt(a[i].substring(3));
             else if (a[i].startsWith("win=")) ChangeClock.WINDOW_MS = Long.parseLong(a[i].substring(4));
             else if (a[i].startsWith("fms=")) fms = Long.parseLong(a[i].substring(4));
+            else if (a[i].startsWith("gl=")) { String[] gp = a[i].substring(3).split(":"); glS = Integer.parseInt(gp[0]); glL = Integer.parseInt(gp[1]); glP = gp.length > 2 ? Integer.parseInt(gp[2]) : 0; }
             else if (a[i].startsWith("scene2=")) scene2 = a[i].substring(7);
             else if (a[i].startsWith("erase=")) erase = a[i].substring(6);
             else if (a[i].startsWith("swap=")) swap = a[i].substring(5);
@@ -236,6 +238,7 @@ public class StaticLoop3 {
         int lastHash = 0, pendTries = 0, emptyStreak = 0, scans = 0, changes = 0, skipped = 0, quietScans = 0, resets = 0;
         boolean hasHash = false, firstScanDone = false;
         boolean gateOpen = false; int gateCalm = 0, gateTries = 0, clears = 0;
+        int bigSeen = 0; boolean persistOn = System.getenv("NOPERSIST") == null; // CaptureService: buyuk degisim art arda 2 karede (NOPERSIST=1: kapali)
         boolean settled = true; long settleAt = 0; boolean settleOn = System.getenv("NOSETTLE") == null; // CaptureService: oturma taramasi (NOSETTLE=1: kapali)
         final int firstRow = photo ? pd.firstRow() : det.firstRow();
         int firstConfirmed = -1, shownAtConfirm = 0;
@@ -277,6 +280,11 @@ public class StaticLoop3 {
             }
             if (s >= 8) { obsScans++; boolean[] hit = new boolean[clus.size()]; for (Detector.Item it : shown) { int bi = -1; float bd = 6f; for (int ci = 0; ci < clus.size(); ci++) { float[] c = clus.get(ci); if ((int) c[0] != it.cls) continue; float d = (float) Math.hypot(c[1] - it.x, c[2] - it.y); if (d <= bd) { bd = d; bi = ci; } } if (bi < 0) { clus.add(new float[]{it.cls, it.x, it.y, 0}); bi = clus.size() - 1; hit = java.util.Arrays.copyOf(hit, clus.size()); } if (!hit[bi]) { hit[bi] = true; clus.get(bi)[3]++; } } }
             int[] frame = overlayOn(sc, shownAtCapture);
+            if (glS >= 0) { // gl=baslangic:uzunluk[:periyot]: yakalamadan gelen bozuk (siyah) kareler
+                boolean bad = false;
+                for (int g0 = glS; g0 < n && !bad; g0 += (glP > 0 ? glP : n)) if (s >= g0 && s < g0 + glL) bad = true;
+                if (bad) { frame = new int[W * H]; java.util.Arrays.fill(frame, 0xFF000000); }
+            }
             // Uygulamadaki sira: diff -> atla? -> commit -> tarama -> endScan -> advance
             int hash = 17;
             boolean sceneChanged = true;
@@ -288,13 +296,18 @@ public class StaticLoop3 {
                 if (verbose) System.out.println(String.format("s%3d nflag=%d (%.1f%% of ROI)", s, nflag, 100.0 * nflag / ((H - firstRow) * (double) W)));
                 int roiPx = (H - firstRow) * W;
                 if (gateOn && gateOpen && !photo && clearOn && clock.hasRef() && nflag > (int) (ChangeClock.CLEAR_FRAC * roiPx)) {
-                    // buyuk ekran degisimi: tum simgeleri ve izleri sil, ekran oturunca sifirdan tara
+                    // buyuk ekran degisimi: tek bozuk / siyah kare silmesin (CaptureService ile ayni): ust uste 2 karede (siyah kareyse 4) buyukse sil
+                    bigSeen++;
+                    if (persistOn && bigSeen < (clock.blank(frame) ? 4 : 2)) { if (verbose) System.out.println(String.format("s%3d buyuk degisim ilk kare: bekle (nflag=%d)", s, nflag)); continue; }
+                    bigSeen = 0;
+                    // tum simgeleri ve izleri sil, ekran oturunca sifirdan tara
                     clock.reset(ChangeClock.EMPTY, now); settled = true; drawnPacked = ChangeClock.EMPTY; quietScans = 0; emptyStreak = 0; pendTries = 0;
                     st.reset(); discsA = new float[0]; discsB = new float[0]; lastItems = new ArrayList<Detector.Item>();
                     shown = new ArrayList<Detector.Item>(); vis0 = shown; vis1 = shown; firstScanDone = false;
                     gateOpen = false; gateCalm = 0; gateTries = 0; clears++;
                     if (verbose) System.out.println(String.format("s%3d TEMIZLE (nflag=%d)", s, nflag));
                 }
+                if (!(gateOn && gateOpen && !photo && clearOn && clock.hasRef() && nflag > (int) (ChangeClock.CLEAR_FRAC * roiPx))) bigSeen = 0;
                 if (gateOn && !gateOpen) {
                     boolean calm = clock.hasRef() && nflag <= (int) (ChangeClock.GATE_FRAC * roiPx);
                     gateCalm = calm ? gateCalm + 1 : 0;

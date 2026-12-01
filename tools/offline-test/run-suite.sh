@@ -16,6 +16,8 @@ for lg in lag=0 lag=1 fl=2 fl=4; do
   echo "-- $lg"
   for f in "${F[@]}"; do run "$f" simple 0 3 1.0 0.8 120 noise $lg mod=prod | tail -n 1; done
 done
+echo "### BOZUK KARE (yakalamadan tek tuk siyah kare: 1 ve 3 kare, her 40 karede; simgeler yanip sonmemeli)"
+for gl in gl=30:1:40 gl=30:3:40; do for lg in lag=0 fl=2; do echo -n "$gl $lg  "; run "${F[0]}" simple 0 3 1.0 0.8 160 noise $lg $gl mod=prod | tail -n 1; done; done
 echo "### SIMGE BOYUTU (%120, %130; sabit ekran)"
 for sf in 1.2 1.3; do for f in "${F[@]}"; do echo -n "sf=$sf "; run "$f" simple 0 3 $sf 0.8 120 noise lag=1 mod=prod | tail -n 1; done; done
 echo "### GECIS (ilk -> ikinci ekran, 20. karede)"
