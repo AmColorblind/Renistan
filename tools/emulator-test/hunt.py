@@ -391,7 +391,7 @@ BOS_RESIM = [0]            # L fazinda yakalanan "simgeler kayboldu" resimlerini
 RADIAG_SON = [0.0]         # en son basilan olay satirinin (cihaz) zamani
 
 
-def radiag_olaylar(etiket, en_cok=60):
+def radiag_olaylar(etiket, en_cok=int(os.environ.get('RADIAG_COK', '60'))):
     """Urunun (tani surumu) RADIAG OLAY satirlarini (son dokumden beri) zaman damgasiyla gunluge basar."""
     out = adb('logcat', '-d', '-v', 'epoch', '-s', 'RADIAG:I', timeout=40)
     yeni, son = [], RADIAG_SON[0]

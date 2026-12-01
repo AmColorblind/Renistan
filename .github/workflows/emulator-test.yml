@@ -16,12 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ad: 'a-0ccedde',        ref: '0ccedde', yama: 'hic',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
-          - { ad: 'b-9aa98b7',        ref: '9aa98b7', yama: 'hic',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
-          - { ad: 'c-dcc8c7a',        ref: 'dcc8c7a', yama: 'hic',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
-          - { ad: 'd-f4b9551',        ref: 'f4b9551', yama: 'hic',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
-          - { ad: 'e-f4b9551-sekil',  ref: 'f4b9551', yama: 'sekil', faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
-          - { ad: 'f-f4b9551-yok',    ref: 'f4b9551', yama: 'yok',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
+          - { ad: 'g-dcc8c7a-fark',       ref: 'dcc8c7a', yama: 'hic',   faz: 'L', boyut: '720x1280', yogunluk: '320', deadline: '40' }
+          - { ad: 'h-f4b9551-fark',       ref: 'f4b9551', yama: 'hic',   faz: 'L', boyut: '720x1280', yogunluk: '320', deadline: '40' }
+          - { ad: 'i-f4b9551-sekil-fark', ref: 'f4b9551', yama: 'sekil', faz: 'L', boyut: '720x1280', yogunluk: '320', deadline: '40' }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,4 +91,5 @@ jobs:
           YOGUNLUK: ${{ matrix.yogunluk }}
           DEADLINE_MIN: ${{ matrix.deadline }}
           F_SADECE_YENI: '1'
-          UZUN_PENCERE: '6'
+          UZUN_PENCERE: '3'
+          RADIAG_COK: '400'

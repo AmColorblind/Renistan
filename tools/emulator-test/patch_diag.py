@@ -69,6 +69,31 @@ once('    private void onFrame(ImageReader r) {\n',
                 + " maliyet=" + lastCostMs);
     }
 
+    private static String diagKod(int cls) {
+        return cls >= 1 && cls < SymbolPainter.CODES.length ? SymbolPainter.CODES[cls] : String.valueOf(cls);
+    }
+
+    // simge listesi guncellenirken eski ve yeni liste arasinda hangi ogeler eklendi / cikti (en cok 6'ser)
+    private void diagFark(List<Detector.Item> nw, List<Detector.Item> old) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            int ek = 0, cik = 0;
+            for (Detector.Item a : nw) {
+                boolean var = false;
+                for (Detector.Item b : old) if (b.cls == a.cls && Math.abs(b.x - a.x) <= 2 && Math.abs(b.y - a.y) <= 2) { var = true; break; }
+                if (!var) { if (ek < 6) sb.append(String.format(" +%s@%d,%d,%dx%d", diagKod(a.cls), (int) a.x, (int) a.y, (int) a.w, (int) a.h)); ek++; }
+            }
+            for (Detector.Item b : old) {
+                boolean var = false;
+                for (Detector.Item a : nw) if (b.cls == a.cls && Math.abs(b.x - a.x) <= 2 && Math.abs(b.y - a.y) <= 2) { var = true; break; }
+                if (!var) { if (cik < 6) sb.append(String.format(" -%s@%d,%d,%dx%d", diagKod(b.cls), (int) b.x, (int) b.y, (int) b.w, (int) b.h)); cik++; }
+            }
+            android.util.Log.i("RADIAG", "OLAY FARK f" + diagN + " ek=" + ek + " cik=" + cik + sb);
+        } catch (Exception e) {
+            android.util.Log.i("RADIAG", "diagFark hata " + e);
+        }
+    }
+
     private void onFrame(ImageReader r) {
 ''')
 
@@ -91,6 +116,7 @@ once('            if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;\n',
 once('                overlay.update(items, capW, capH, style, sf, bdg, plate);\n',
      '                android.util.Log.i("RADIAG", "OLAY GUNCELLE f" + diagN + " t=" + now + " oge=" + items.size() + " onceki=" + lastItems.size()\n'
      '                        + " kapi=" + gateOpen);\n'
+     '                diagFark(items, lastItems);\n'
      '                overlay.update(items, capW, capH, style, sf, bdg, plate);\n')
 once('    private void giveUpSave() {\n',
      '    private void giveUpSave() {\n'
