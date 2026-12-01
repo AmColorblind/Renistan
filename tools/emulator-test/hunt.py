@@ -391,7 +391,7 @@ BOS_RESIM = [0]            # L fazinda yakalanan "simgeler kayboldu" resimlerini
 RADIAG_SON = [0.0]         # en son basilan olay satirinin (cihaz) zamani
 
 
-def radiag_olaylar(etiket, en_cok=60):
+def radiag_olaylar(etiket, en_cok=int(os.environ.get('RADIAG_COK', '60'))):
     """Urunun (tani surumu) RADIAG OLAY satirlarini (son dokumden beri) zaman damgasiyla gunluge basar."""
     out = adb('logcat', '-d', '-v', 'epoch', '-s', 'RADIAG:I', timeout=40)
     yeni, son = [], RADIAG_SON[0]
@@ -479,6 +479,8 @@ def faz_titreme(w, h, dens):
     emit_image('F-sahne', B)
     out = {}
     surumler = [('ESKI', APK_ESKI), ('YENI', APK_YENI)]
+    if os.environ.get('F_SADECE_YENI'):
+        surumler = [('YENI', APK_YENI)]   # tani deneyi: eski surum atlanir (sure kisalir)
     for rnd in range(1, 3):
         order = surumler if rnd % 2 == 1 else surumler[::-1]
         for name, apk in order:
@@ -494,11 +496,13 @@ def faz_titreme(w, h, dens):
                     continue
                 time.sleep(2)
                 sahne_resim(ad, noise=True)
-                r1, _ = gozle('F %s nefesli-sabit' % lab, B, mask, tbox, secs=36, settle=10)
+                r1, m1 = gozle('F %s nefesli-sabit' % lab, B, mask, tbox, secs=36, settle=10)
                 emit_image('F-%s-sabit' % lab, grab_png())
+                flip_goster('F-%s-sabit' % lab, B, m1, mask)
                 sahne_resim(ad, noise=True, move=True)
-                r2, _ = gozle('F %s hareketli' % lab, B, mask, tbox, secs=36, settle=6)
+                r2, m2 = gozle('F %s hareketli' % lab, B, mask, tbox, secs=36, settle=6)
                 emit_image('F-%s-hareket' % lab, grab_png())
+                flip_goster('F-%s-hareket' % lab, B, m2, mask)
                 out[lab] = {'sabit': r1, 'hareket': r2}
                 crash_log(lab)
                 stop_app()
@@ -510,9 +514,9 @@ def faz_titreme(w, h, dens):
     for lab, r in out.items():
         for k in ('sabit', 'hareket'):
             d = r.get(k) or {}
-            log('F %-6s %-8s degisen_cift=%s farkli_harita=%s simge_blob=%s degisim_toplam=%s cpu=%s tarama_sn=%s D_artis=%s T_artis=%s'
+            log('F %-6s %-8s degisen_cift=%s farkli_harita=%s simge_blob=%s degisim_toplam=%s cpu=%s tarama_sn=%s D_artis=%s T_artis=%s D_dk=%s T_dk=%s'
                 % (lab, k, d.get('degisen_cift'), d.get('farkli_harita'), d.get('simge_blob'), d.get('degisim_toplam'),
-                   d.get('cpu_yuzde'), d.get('tarama_sn'), d.get('D_artis'), d.get('T_artis')))
+                   d.get('cpu_yuzde'), d.get('tarama_sn'), d.get('D_artis'), d.get('T_artis'), d.get('D_dk'), d.get('T_dk')))
     for name in ('ESKI', 'YENI'):
         ch = tot = bmax = 0
         for lab, r in out.items():
@@ -541,6 +545,55 @@ def pss_kb(pkg=PKG):
     out = sh('dumpsys meminfo %s' % pkg, timeout=40)
     m = re.search(r'TOTAL PSS:\s*(\d+)', out) or re.search(r'^\s*TOTAL\s+(\d+)', out, re.M)
     return int(m.group(1)) if m else None
+
+
+def meminfo_ayrinti(pkg=PKG):
+    """dumpsys meminfo 'App Summary' + 'Objects' satirlari (KB / adet): bellegin hangi bolumde buyudugu gorulsun."""
+    out = sh('dumpsys meminfo %s' % pkg, timeout=40)
+    d, o = {}, {}
+    for k in ('Java Heap', 'Native Heap', 'Code', 'Stack', 'Graphics', 'Private Other', 'System', 'Unknown', 'TOTAL PSS'):
+        m = re.search(r'^\s*%s:\s+(\d+)' % re.escape(k), out, re.M)
+        if m:
+            d[k] = int(m.group(1))
+    for k in ('Views', 'ViewRootImpl', 'AppContexts', 'Activities', 'Assets', 'AssetManagers', 'Local Binders',
+              'Proxy Binders', 'Parcel memory', 'Parcel count', 'Death Recipients'):
+        m = re.search(r'^\s*%s:\s+(\d+)' % re.escape(k), out, re.M)
+        if m:
+            o[k] = int(m.group(1))
+    return d, o
+
+
+def gfx_ozet(pkg=PKG):
+    """dumpsys gfxinfo: onbellek / bellek kullanimi iceren satirlar (en cok 8)."""
+    out = sh('dumpsys gfxinfo %s' % pkg, timeout=40)
+    sat = [re.sub(r'\s+', ' ', l).strip() for l in out.splitlines()
+           if re.search(r'memory usage|cache|Cache|texture|Texture|font|Font', l)]
+    return sat[:8]
+
+
+def flip_goster(name, base, maps, mask):
+    """Ardisik simge haritalarinin hangi hucrelerde degistigini resim yapar: sari = 1-3 kez, kirmizi = 4+ kez,
+    mavi cerceve = olcum yazisi maskesi. Titremenin simge kenarlarinda mi, baska yerde mi oldugu gorulsun."""
+    try:
+        if base is None or len(maps) < 2:
+            return
+        cnt = np.zeros(maps[0].shape, np.int32)
+        for i in range(1, len(maps)):
+            cnt += (maps[i] ^ maps[i - 1]).astype(np.int32)
+        img = (base.astype(np.float32) * 0.45).astype(np.uint8)
+        c = E.CELL
+        for cy, cx in zip(*np.nonzero(cnt)):
+            img[cy * c:(cy + 1) * c, cx * c:(cx + 1) * c] = (255, 40, 40) if cnt[cy, cx] >= 4 else (255, 220, 0)
+        mx0, my0, mx1, my1 = mask
+        img[my0:my1, mx0:mx0 + 3] = (0, 160, 255)
+        img[my0:my1, max(mx0, mx1 - 3):mx1] = (0, 160, 255)
+        img[my0:my0 + 3, mx0:mx1] = (0, 160, 255)
+        img[max(my0, my1 - 3):my1, mx0:mx1] = (0, 160, 255)
+        log('FLIP %s: degisen_hucre=%d (4+ kez: %d) cift=%d hucre_toplam=%d' % (
+            name, int((cnt > 0).sum()), int((cnt >= 4).sum()), len(maps) - 1, int(cnt.size)))
+        emit_image('FLIP-' + name, img, scale=2)
+    except Exception:  # noqa
+        log('HATA flip_goster %s:\n%s' % (name, traceback.format_exc()))
 
 
 def pil_sicakligi():
@@ -582,6 +635,16 @@ def faz_uzun(w, h, dens):
                 r['son_simge_blob'] = nblobs(maps[-1])
             rows.append(r)
             log('L pencere %d: pss_kb=%s pil=%s son_simge_blob=%s' % (i + 1, r['pss_kb'], r['pil_C'], r.get('son_simge_blob')))
+            try:
+                md, mo = meminfo_ayrinti()
+                log('L MEM pencere %d: %s | nesne: %s' % (i + 1, ' '.join('%s=%s' % kv for kv in md.items()),
+                                                          ' '.join('%s=%s' % kv for kv in mo.items())))
+                for gl in gfx_ozet():
+                    log('L GFX pencere %d: %s' % (i + 1, gl))
+            except Exception:  # noqa
+                log('HATA L MEM pencere %d:\n%s' % (i + 1, traceback.format_exc()))
+            if i in (0, LONG_N - 1):
+                flip_goster('L-pencere%d' % (i + 1), B, maps, mask)
             if uzun_apk == APK_YENI_DIAG:
                 radiag_olaylar('pencere%d' % (i + 1))
             if i in (0, LONG_N - 1):
