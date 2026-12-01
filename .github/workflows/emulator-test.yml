@@ -1,25 +1,11 @@
 name: Emulator testi
 
-# Urun APK'sina bir sey eklemez. Ayri bir sahne uygulamasi + emulator ile eski ve yeni surumu dener.
-# Sonuclar yazi olarak is gunlugune basilir (tools/emulator-test/README.md).
-# Dort is paralel kosar (matrix): her biri kendi emulatorunu acar.
+# GECICI TANI DALI (tani-bellek): ana daldaki emulator-test.yml DEGIL. Amac: uzun kosuda bellek artisi ve "titreme"
+# olcusu hangi degisiklikten geliyor? Her is kendi surumunu / yamasini derler ve ayni sahnede F (titreme) + L (uzun kosu)
+# fazlarini kosar. Yalniz elle baslatilir (workflow_dispatch); push ile calismaz.
 
 on:
   workflow_dispatch:
-    inputs:
-      starts_yeni:
-        description: 'Soguk baslatma denemesi, YENI surum (baslatma isi)'
-        default: '40'
-      starts_eski:
-        description: 'Soguk baslatma denemesi, ESKI surum (baslatma isi)'
-        default: '16'
-      uzun_pencere:
-        description: 'Uzun kosu: 60 sn''lik pencere sayisi'
-        default: '8'
-  push:
-    paths:
-      - 'tools/emulator-test/**'
-      - '.github/workflows/emulator-test.yml'
 
 jobs:
   emulator:
@@ -30,10 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ad: 'titreme-konum-uzun', faz: 'F,P,L', boyut: '720x1280', yogunluk: '320', deadline: '85' }
-          - { ad: 'baslatma', faz: 'S', boyut: '720x1280', yogunluk: '320', deadline: '85' }
-          - { ad: 'konum-1080x2400', faz: 'P', boyut: '1080x2400', yogunluk: '420', deadline: '40' }
-          - { ad: 'konum-720x1560', faz: 'P', boyut: '720x1560', yogunluk: '320', deadline: '40' }
+          - { ad: 'a-0ccedde',        ref: '0ccedde', yama: 'hic',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
+          - { ad: 'b-9aa98b7',        ref: '9aa98b7', yama: 'hic',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
+          - { ad: 'c-dcc8c7a',        ref: 'dcc8c7a', yama: 'hic',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
+          - { ad: 'd-f4b9551',        ref: 'f4b9551', yama: 'hic',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
+          - { ad: 'e-f4b9551-sekil',  ref: 'f4b9551', yama: 'sekil', faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
+          - { ad: 'f-f4b9551-yok',    ref: 'f4b9551', yama: 'yok',   faz: 'F,L', boyut: '720x1280', yogunluk: '320', deadline: '80' }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,27 +53,24 @@ jobs:
           python3 tools/emulator-test/make_scene.py --toplu tools/emulator-test/sahne/app/src/main/assets /tmp/gt 720x1280,720x1560,1080x2400 1,2
           ls -la tools/emulator-test/sahne/app/src/main/assets /tmp/gt
 
-      - name: APK derle (yeni = bu surum, eski = 8639e7c, sahne)
+      - name: Sahne uygulamasi derle
         run: |
           mkdir -p /tmp/apks
-          gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/*.apk /tmp/apks/yeni.apk
-          git worktree add /tmp/eski 8639e7c
-          (cd /tmp/eski && gradle assembleDebug --no-daemon)
-          cp /tmp/eski/app/build/outputs/apk/debug/*.apk /tmp/apks/eski.apk
           (cd tools/emulator-test/sahne && gradle assembleDebug --no-daemon)
           cp tools/emulator-test/sahne/app/build/outputs/apk/debug/*.apk /tmp/apks/sahne.apk
           ls -la /tmp/apks
-          git log --oneline -1
 
-      - name: APK derle (yeni + tani gunlugu; baslatma ve uzun kosu isleri)
-        if: contains(matrix.faz, 'S') || contains(matrix.faz, 'L')
-        continue-on-error: true
+      - name: Varyant APK derle (surum + yama + tani gunlugu)
         run: |
-          git worktree add /tmp/yenidiag HEAD
-          python3 tools/emulator-test/patch_diag.py /tmp/yenidiag/app/src/main/java/com/renkayirt/oyun/CaptureService.java
-          (cd /tmp/yenidiag && gradle assembleDebug --no-daemon)
-          cp /tmp/yenidiag/app/build/outputs/apk/debug/*.apk /tmp/apks/yenidiag.apk
+          git worktree add /tmp/v ${{ matrix.ref }}
+          git -C /tmp/v log --oneline -1
+          if [ "${{ matrix.yama }}" != "hic" ]; then
+            python3 tools/emulator-test/patch_variant.py ${{ matrix.yama }} /tmp/v/app/src/main/java/com/renkayirt/oyun/SymbolPainter.java
+          fi
+          python3 tools/emulator-test/patch_diag.py /tmp/v/app/src/main/java/com/renkayirt/oyun/CaptureService.java
+          (cd /tmp/v && gradle assembleDebug --no-daemon)
+          cp /tmp/v/app/build/outputs/apk/debug/*.apk /tmp/apks/yenidiag.apk
+          cp /tmp/apks/yenidiag.apk /tmp/apks/yeni.apk
           ls -la /tmp/apks
 
       - name: KVM izni
@@ -108,6 +93,5 @@ jobs:
           BOYUT: ${{ matrix.boyut }}
           YOGUNLUK: ${{ matrix.yogunluk }}
           DEADLINE_MIN: ${{ matrix.deadline }}
-          STARTS_YENI: ${{ github.event.inputs.starts_yeni || '40' }}
-          STARTS_ESKI: ${{ github.event.inputs.starts_eski || '16' }}
-          UZUN_PENCERE: ${{ github.event.inputs.uzun_pencere || '8' }}
+          F_SADECE_YENI: '1'
+          UZUN_PENCERE: '6'

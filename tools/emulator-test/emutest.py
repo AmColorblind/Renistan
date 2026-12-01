@@ -392,9 +392,12 @@ def parse_hud(t):
     m = re.search(r'(\d+)\s*kare\s*/\s*sn', t)
     if m:
         out['ksn'] = int(m.group(1))
-    m = re.search(r'titreme\s*D\s*([0-9OoIl]+)\s*T\s*([0-9OoIl]+)', t)
+    # Eski yazi: "titreme D<n> T<n>" (toplam). 9aa98b7'den beri: "titreme/dk D<n> T<n>" (son 60 saniye).
+    m = re.search(r'titreme\s*(/\s*dk)?\s*D\s*([0-9OoIl]+)\s*T\s*([0-9OoIl]+)', t)
     if m:
-        out['D'], out['T'] = _digits(m.group(1)), _digits(m.group(2))
+        out['D'], out['T'] = _digits(m.group(2)), _digits(m.group(3))
+        if m.group(1):
+            out['dk'] = True
     return out if ('tsn' in out or 'ksn' in out) else None
 
 
@@ -427,8 +430,15 @@ def hud_summary(texts):
     prod = [r['tsn'] * r['ms'] / 10.0 for r in rows if 'tsn' in r and 'ms' in r]
     out['tarama_yuku_cekirdek_yuzde'] = round(sum(prod) / len(prod), 1) if prod else None
     d, t = col('D'), col('T')
-    out['D_artis'] = (d[-1] - d[0]) if d else None
-    out['T_artis'] = (t[-1] - t[0]) if t else None
+    if rows and any(r.get('dk') for r in rows):
+        # dakika sayaci (son 60 sn): fark anlamsiz; son okunan deger = o dakikadaki olay sayisi
+        out['D_artis'] = None
+        out['T_artis'] = None
+        out['D_dk'] = d[-1] if d else None
+        out['T_dk'] = t[-1] if t else None
+    else:
+        out['D_artis'] = (d[-1] - d[0]) if d else None
+        out['T_artis'] = (t[-1] - t[0]) if t else None
     return out
 
 
