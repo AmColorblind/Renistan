@@ -88,53 +88,73 @@ def app_nodes():
 
 
 def swipe(w, h, up):
-    a, b = (0.75, 0.30) if up else (0.30, 0.80)
-    E.sh('input swipe %d %d %d %d 250' % (w // 2, int(h * a), w // 2, int(h * b)))
-    time.sleep(0.7)
+    """YAVAS ve KISA kaydirma (0.22 ekran boyu, 0.9 sn). Ilk deneme hizli (0.45 boy, 0.25 sn) kaydirmaydi:
+    parmak birakilinca sayfa firlayip bir ekrandan fazla atliyor, aradaki dugmeler (Karmasik) hic gorunmuyordu."""
+    a, b = (0.62, 0.40) if up else (0.40, 0.62)
+    E.sh('input swipe %d %d %d %d 900' % (w // 2, int(h * a), w // 2, int(h * b)))
+    time.sleep(0.9)
 
 
 def scroll_top(w, h):
-    for _ in range(8):
-        swipe(w, h, False)
+    """En uste cik. Burada hizli firlatma iyi: sayfa basa varinca fazlasi zarar vermez."""
+    for _ in range(5):
+        E.sh('input swipe %d %d %d %d 120' % (w // 2, int(h * 0.20), w // 2, int(h * 0.85)))
+        time.sleep(0.5)
+    time.sleep(0.8)
 
 
 def sig_of(ns):
     return tuple((n['text'], n['bounds']) for n in ns if n['text'])
 
 
+def walk(w, h, on_nodes, max_steps=18):
+    """En uste cikar, yavas yavas asagi kaydirir; her adimda on_nodes(app_nodes) cagirir (True donerse durur ve True doner).
+    Sayfa sona varinca (iki dokum ust uste ayni) biter, False doner."""
+    scroll_top(w, h)
+    last, same = None, 0
+    for _ in range(max_steps):
+        ns = app_nodes()
+        if on_nodes(ns):
+            return True
+        s = sig_of(ns)
+        if s == last:
+            same += 1
+            if same >= 2:
+                break
+        else:
+            same = 0
+        last = s
+        swipe(w, h, True)
+    return False
+
+
 def sweep(w, h):
     """Ekrani en uste alir, asagi kaydirarak gorulen tum metinleri toplar: {metin: dugum}."""
     seen = {}
-    scroll_top(w, h)
-    last = None
-    for _ in range(30):
-        ns = app_nodes()
+
+    def topla(ns):
         for n in ns:
             if n['text'] and visible(n, h):
                 seen.setdefault(n['text'], n)
-        s = sig_of(ns)
-        if s == last:
-            break
-        last = s
-        swipe(w, h, True)
+        return False
+
+    walk(w, h, topla)
     return seen
 
 
 def find_visible(w, h, pred):
     """Metni pred'i saglayan gorunur dugume kadar asagi kaydirir; bulunca dugumu dondurur (dokunmaz)."""
-    scroll_top(w, h)
-    last = None
-    for _ in range(30):
-        ns = app_nodes()
+    bulunan = []
+
+    def ara(ns):
         for n in ns:
             if n['text'] and pred(n['text']) and visible(n, h):
-                return n
-        s = sig_of(ns)
-        if s == last:
-            break
-        last = s
-        swipe(w, h, True)
-    return None
+                bulunan.append(n)
+                return True
+        return False
+
+    walk(w, h, ara)
+    return bulunan[0] if bulunan else None
 
 
 def tap_node(n):
@@ -246,6 +266,12 @@ def servis_denemesi(w, h):
         time.sleep(1.5)
     p = prefs_now()
     check('U6 ayar mod=1 hizk=1', p.get('mod') == '1' and p.get('hizk') == '1', str(p))
+    # Uygulamayi kapat (ayarlar diskte kalir) ve kanitli akisla ('cold_start2' ile ayni sira: sahne, sonra ana ekran) baslat:
+    # ana ekran en ustte acilir, E.start_capture "2. Baslat" dugmesini hemen gorur.
+    E.adb('shell', 'am', 'force-stop', PKG)
+    time.sleep(1.5)
+    p = prefs_now()
+    check('U6 ayar kalici (uygulama kapaninca da duruyor)', p.get('mod') == '1' and p.get('hizk') == '1', str(p))
     ad = H.asset_adi(1, w, h)
     H.sahne_resim(ad)
     time.sleep(3)
@@ -254,9 +280,11 @@ def servis_denemesi(w, h):
     if base is None:
         return
     E.adb('logcat', '-c')
+    time.sleep(2.5)
     ok = E.start_capture(disp)
     check('U6 servis basladi', ok)
     if not ok:
+        E.log('  [tani] on plandaki etkinlik: %s' % E.sh('dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity"').strip()[:400])
         return
     time.sleep(2)
     H.sahne_resim(ad)
@@ -330,7 +358,49 @@ SAMPLE = '''<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 </hierarchy>'''
 
 
+class SahteSayfa:
+    """Kaydirilan sahte sayfa (adb yok): 40 satir, 100 px aralikli; her 'yukari kaydir' adim px ilerler."""
+
+    def __init__(self, h, adim, n=40):
+        self.h, self.adim, self.n, self.off = h, adim, n, 0
+        self.max_off = n * 100 - h + 400
+
+    def nodes(self):
+        out = []
+        for i in range(self.n):
+            y1 = 100 + i * 100 - self.off
+            if y1 + 80 > 0 and y1 < self.h:
+                out.append({'text': 'oge%d' % i, 'cls': 'android.widget.TextView', 'pkg': PKG,
+                            'checked': False, 'bounds': (40, y1, 680, y1 + 80)})
+        return out
+
+    def kaydir(self, w, h, up):
+        self.off = min(self.max_off, self.off + self.adim) if up else max(0, self.off - self.adim)
+
+    def basa(self, w, h):
+        self.off = 0
+
+
+def sahte_tarama(h, adim):
+    """sweep + find_visible'i adb yerine sahte sayfayla calistirir; (gorulen metinler, 'oge30' dugumu) dondurur."""
+    global app_nodes, swipe, scroll_top
+    sayfa = SahteSayfa(h, adim)
+    eski = (app_nodes, swipe, scroll_top)
+    app_nodes, swipe, scroll_top = sayfa.nodes, sayfa.kaydir, sayfa.basa
+    try:
+        seen = sweep(720, h)
+        bulunan = find_visible(720, h, lambda t: t == 'oge30')
+    finally:
+        app_nodes, swipe, scroll_top = eski
+    return seen, bulunan
+
+
 def selftest():
+    # kaydirma mantigi: yavas adim (~0.3 ekran) hicbir ogeyi atlamaz, sayfa sonunda durur
+    seen, bulunan = sahte_tarama(1560, 500)
+    eksik = ['oge%d' % i for i in range(40) if 'oge%d' % i not in seen]
+    assert not eksik, eksik
+    assert bulunan is not None and bulunan['text'] == 'oge30', bulunan
     ns = [n for n in parse(SAMPLE) if n['pkg'] == PKG and n['text']]
     assert [n['text'] for n in ns][:3] == ['Mod', 'Basit', 'Karmaşık'], ns
     assert secili_mi(ns, 'Basit') is True and secili_mi(ns, 'Karmaşık') is False and secili_mi(ns, 'Yok') is None
