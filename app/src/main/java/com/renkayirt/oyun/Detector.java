@@ -61,6 +61,21 @@ public final class Detector {
     private int nDisc = 0;
 
     /** Ekranda cizili sembol dairelerini (x, y, sembol yaricapi, doldurma yaricapi; kucuk olcekte) bildirir. */
+    /**
+     * Simge boyutu sinirlari (yuzde). %130 ustunde simge (ve zemini) kucuk nesneyi tamamen ortuyor; nesnenin rengi
+     * gorunmez olunca ekrandan bulunamaz, simge kaybolur ya da yanip soner.
+     */
+    public static final int SIZE_MIN = 60, SIZE_MAX = 130;
+
+    /** Kayitli boyut tercihini (yuzde) sinirlar icine alir; eski surumde %130 ustu kaydedilmis olabilir. */
+    public static int clampSize(int pct) { return Math.max(SIZE_MIN, Math.min(SIZE_MAX, pct)); }
+
+    /**
+     * Simge dairesi dizisinde her dairenin float sayisi: x, y, simge yaricapi, dolgu yaricapi, nesnenin ic yaricapi,
+     * simgenin cizildigi sinif.
+     */
+    public static final int DISC = 6;
+
     public void setSymbolDiscs(float[] d, int n) { discs = d; nDisc = n; }
 
     /** Taranan ilk satir. Bunun ustundeki pikseller okunmaz. */
@@ -71,10 +86,19 @@ public final class Detector {
         return Math.min(it.w, it.h) * 0.5f * 0.55f * sizeFactor;
     }
 
-    /** Kendi cizdigimiz sembolun altini doldururken kullanilacak yaricap. Toplarda topun tamamini kapsar. */
+    /** Nesnenin ic yaricapi (kisa kenarin yarisi): simge ve halka bunun icinde kalmali. */
+    public static float innerRadius(Item it) {
+        return 0.5f * Math.min(it.w, it.h);
+    }
+
+    /**
+     * Kendi cizdigimiz sembolun altini doldururken kullanilacak yaricap. Toplarda topun tamamini kapsar. Nesnenin disina
+     * (komsu renge) tasmaz: buyuk simge boyutlarinda (%130+) dolgu komsuyu boyayip nesneyi siliyordu.
+     */
     public static float fillRadius(Item it, float sizeFactor) {
         float dr = symbolRadius(it, sizeFactor);
-        return it.ball ? Math.max(dr * 1.3f, it.w * 0.5f * 0.95f) : dr * 1.3f;
+        float r = it.ball ? Math.max(dr * 1.3f, it.w * 0.5f * 0.95f) : dr * 1.3f;
+        return Math.min(r, Math.max(dr + 2f, innerRadius(it) + 1f));
     }
 
     public Detector(int w, int h) {
@@ -309,22 +333,26 @@ public final class Detector {
 
         // Kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
         for (int di = 0; di < nDisc; di++) {
-            float cx = discs[di * 4], cy = discs[di * 4 + 1], dr = discs[di * 4 + 2];
+            float cx = discs[di * DISC], cy = discs[di * DISC + 1], dr = discs[di * DISC + 2];
+            // Halka nesnenin icinde kalmali: simge buyudukce 1.5 x yaricap nesnenin disina (komsu renge) cikiyordu
+            float rr = Math.min(1.5f * dr, Math.max(dr + 1.5f, 0.85f * discs[di * DISC + 4]));
             int[] cnt = discCnt;
             Arrays.fill(cnt, 0);
             int inb = 0;
             for (int a = 0; a < 16; a++) {
                 double ang = a * Math.PI / 8.0;
-                int sx = Math.round(cx + (float) Math.cos(ang) * dr * 1.5f);
-                int sy = Math.round(cy + (float) Math.sin(ang) * dr * 1.5f);
+                int sx = Math.round(cx + (float) Math.cos(ang) * rr);
+                int sy = Math.round(cy + (float) Math.sin(ang) * rr);
                 if (sx < 0 || sx >= w || sy < y0 || sy >= h) continue;
                 inb++;
                 cnt[cls[sy * w + sx]]++;
             }
             int best = 0, bc = 0;
             for (int k = 1; k < 64; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
-            byte fillCls = (inb > 0 && bc * 2 >= inb) ? (byte) best : 0;
-            float mr = Math.max(dr * 1.3f, discs[di * 4 + 3]);
+            // Halka, simgenin cizildigi sinifla uyusmuyorsa altindaki nesne degismis (ya da yer degistirmis) demektir:
+            // eski dairenin yeni nesnenin ustunu komsu renkle boyamasin, bos birak.
+            byte fillCls = (inb > 0 && bc * 2 >= inb && best == (int) discs[di * DISC + 5]) ? (byte) best : 0;
+            float mr = discs[di * DISC + 3];
             int x0 = Math.max(0, (int) (cx - mr) - 1), x1 = Math.min(w - 1, (int) (cx + mr) + 1);
             int yy0 = Math.max(y0, (int) (cy - mr) - 1), yy1 = Math.min(h - 1, (int) (cy + mr) + 1);
             for (int yy = yy0; yy <= yy1; yy++)

@@ -26,6 +26,17 @@ final class ChangeClock implements Stabilizer.Probe {
     /** Tum ekranda bundan fazla piksel degistiyse "ekran degisti" sayilir. */
     static final int SCENE_THR = 6;
 
+    /**
+     * Ekran oturma kapisi: bir karede aranan alanin bu oranindan azi degistiyse kare "sakin" sayilir.
+     * Acilista ve buyuk ekran degisiminde (CLEAR_FRAC) simgeler silinir; GATE_CALM ust uste sakin kare gorulunce
+     * ekran sifirdan taranir. Ekran GATE_TRIES kareden fazla oturmazsa (video, surekli animasyon) kapi yine de acilir.
+     */
+    static final float GATE_FRAC = 0.03f;
+    static final int GATE_CALM = 2;
+    static final int GATE_TRIES = 8;
+    /** Tek karede aranan alanin bu oranindan fazlasi degistiyse (pencere, sayfa, solma) eski simgeler silinir. */
+    static final float CLEAR_FRAC = 0.15f;
+
     static final float[] EMPTY = new float[0];
     private static final int STRIDE = 5; // cizili liste: {sinif, x, y, simge yaricapi, dolgu yaricapi}
 
@@ -193,18 +204,18 @@ final class ChangeClock implements Stabilizer.Probe {
     }
 
     /**
-     * Tarama bitti: simge dairelerimizin (bu taramada maskelenenler, x,y,simge yaricapi,dolgu yaricapi dortluleri)
+     * Tarama bitti: simge dairelerimizin (bu taramada maskelenenler: Detector.DISC float'luk gruplar; x, y, simge yaricapi, dolgu yaricapi ...)
      * DISINDAKI piksellerde "degisti ama temiz gorulmedi" isareti kalkar. Dairelerin ici o an gorulemedi sayilir.
      */
     void endScan(float[] discs) {
         if (!anyDirty) return;
-        if (discs.length < 4) {
+        if (discs.length < Detector.DISC) {
             Arrays.fill(dirty, false);
             anyDirty = false;
             return;
         }
         Arrays.fill(mark, false);
-        for (int q = 0; q + 3 < discs.length; q += 4) markDisc(discs[q], discs[q + 1], discs[q + 3] + 1f);
+        for (int q = 0; q + Detector.DISC <= discs.length; q += Detector.DISC) markDisc(discs[q], discs[q + 1], discs[q + 3] + 1f);
         for (int i = 0; i < n; i++) {
             if (!mark[i]) dirty[i] = false;
         }

@@ -5,18 +5,24 @@ import java.util.List;
 
 /**
  * Taramadan taramaya titreyen simgeleri yumusatir. Android'e bagimli degildir.
- * - Yeni ogeyi ancak ust uste 2 taramada gorulurse gosterir.
+ * - Yeni ogeyi ancak ust uste 2 taramada gorulurse gosterir. Arada 2 tarama kacirirsa iz silinir: ekran degisirken
+ *   gecici olusan parcalar, birkac tarama sonra yine gorunse de onaylanmaz.
  * - Kaybolan ogeyi birkac tarama daha tutar (toplar icin daha az).
  * - Ayni yerde sinif degisirse ancak 2 taramada ust uste degisirse simgeyi degistirir.
  * - Boyut ve konum kucuk oynamalari yumusatilir.
  * - "Kanit yoksa degisiklik yok": Probe verilirse, cevresi son gorulusunden beri degismemis bir etiket bu taramada
  *   bulunamadi ya da baska sinifta bulundu diye silinmez / degistirilmez, cevresi degismemis yerde yeni etiket acilmaz.
+ * - "Parcalanmis iz": kendi simgelerimiz bir nesneyi ancak PARCALAYABILIR (altini boyayip ikiye boler), hicbir zaman
+ *   birlestiremez. Ekran degisirken eski simgeler yeni sahnenin ustunde kalir; o birkac karede nesne parcalanip parcalar
+ *   onaylanabilir ve "kanit yok" kurali onlari sonsuza kadar tutardi. Parcalari merkezinde tasiyan daha buyuk bir oge
+ *   ust uste 2 taramada bulunursa parcalar o ogeye katilir (bkz. update, adim 1b).
  */
 final class Stabilizer {
 
     private static final int CONFIRM = 2;
     private static final int MISS_MAX = 3;
     private static final int MISS_MAX_BALL = 2;
+    private static final int MISS_MAX_NEW = 1;  // onaylanmamis iz en fazla 1 tarama kacirabilir: onay ust uste 2 gorulmekle olur
     private static final float RELOCATE = 1.2f; // tasima yaricapi: etiket boyunun kati (sadece fotograf modu)
     private static final float BALL_DEAD = 2.5f; // topun konumu bu kadar piksele kadar oynarsa etiket yerinde kalir
 
@@ -53,6 +59,8 @@ final class Stabilizer {
     }
 
     private final ArrayList<Track> tracks = new ArrayList<Track>();
+    // Parca yutan aday ogeler: {sinif, x, y, w, h, ust uste kac taramadir goruldu}
+    private final ArrayList<float[]> chal = new ArrayList<float[]>();
 
     // ---- Kayip tanisi (olcum yazisi icin): gorunen kutu izi silinip kisa surede ayni yerde geri gelirse sayilir ----
     private static final int FLICK_SCANS = 25;
@@ -66,6 +74,7 @@ final class Stabilizer {
     void reset() {
         tracks.clear();
         recent.clear();
+        chal.clear();
     }
 
     /**
@@ -88,6 +97,13 @@ final class Stabilizer {
     private static float matchRadius(Track t, Detector.Item it) {
         if (t.ball) return Math.max(9f, 1.0f * (t.w + it.w));
         return Math.max(4f, 0.35f * Math.min(t.w, t.h));
+    }
+
+    /** `it` ogesi, onayli `t` izini parcasi olarak yutar mi? (iz belirgin kucuk ve merkezi ogenin kutusunun icinde) */
+    private static boolean swallows(Detector.Item it, Track t) {
+        if (it.ball || t.ball || t.hits < CONFIRM) return false;
+        if (it.w * it.h < 1.4f * t.w * t.h) return false;
+        return Math.abs(t.x - it.x) <= 0.5f * it.w && Math.abs(t.y - it.y) <= 0.5f * it.h;
     }
 
     private static void apply(Track t, Detector.Item it) {
@@ -177,6 +193,51 @@ final class Stabilizer {
                 t.seenAt = scanNo;
             }
         }
+
+        // 1b) parcalanmis iz: eslesmemis kucuk onayli izlerin merkezini tasiyan buyuk oge ust uste 2 taramada gorulurse
+        //     o izler ayni nesnenin parcalaridir. En yakin parca ogenin olcusunu alir, digerleri silinir.
+        //     Fotograf modunda (relocate) yapilmaz: orada ogeler keyfi parcalardir, buyuk-kucuk degisimi parcalanma degildir.
+        ArrayList<float[]> nextChal = new ArrayList<float[]>();
+        for (int i = 0; i < ni; i++) {
+            if (done[i]) continue;
+            Detector.Item it = items.get(i);
+            if (it.ball || relocate) continue;
+            int first = -1;
+            float fd = Float.MAX_VALUE;
+            for (int k = 0; k < nt; k++) {
+                if (used[k] || !swallows(it, tracks.get(k))) continue;
+                Track t = tracks.get(k);
+                float d = (float) Math.hypot(it.x - t.x, it.y - t.y);
+                if (d < fd) { fd = d; first = k; }
+            }
+            if (first < 0) continue;
+            int streak = 1;
+            for (float[] c : chal) {
+                if ((int) c[0] == it.cls && Math.abs(c[1] - it.x) <= 3f && Math.abs(c[2] - it.y) <= 3f
+                        && Math.abs(c[3] - it.w) <= 6f && Math.abs(c[4] - it.h) <= 6f) {
+                    streak = (int) c[5] + 1;
+                    break;
+                }
+            }
+            if (streak < 2) {
+                nextChal.add(new float[]{it.cls, it.x, it.y, it.w, it.h, streak});
+                continue;
+            }
+            Track keep = tracks.get(first);
+            keep.x = it.x; keep.y = it.y; keep.w = it.w; keep.h = it.h;
+            keep.cls = it.cls;
+            keep.miss = 0; keep.pendN = 0; keep.pendCls = 0;
+            keep.seenAt = scanNo;
+            used[first] = true;
+            done[i] = true;
+            for (int k = 0; k < nt; k++) {
+                if (used[k] || !swallows(it, tracks.get(k))) continue;
+                tracks.get(k).dead = true;
+                used[k] = true;
+            }
+        }
+        chal.clear();
+        chal.addAll(nextChal);
 
         // 2) ayni yerde baska sinif: ancak ust uste 2 taramada gorulurse degistir
         for (int i = 0; i < ni; i++) {
@@ -276,7 +337,7 @@ final class Stabilizer {
         }
         for (int k = tracks.size() - 1; k >= 0; k--) {
             Track t = tracks.get(k);
-            if (t.dead || t.miss > (t.ball ? MISS_MAX_BALL : MISS_MAX)) {
+            if (t.dead || t.miss > (t.hits < CONFIRM ? MISS_MAX_NEW : t.ball ? MISS_MAX_BALL : MISS_MAX)) {
                 if (!t.ball && t.hits >= CONFIRM) {
                     recent.add(new float[]{t.x, t.y, t.cls, scanNo, t.dead ? 0 : 1, t.miss});
                 }

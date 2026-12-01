@@ -379,7 +379,7 @@ final class PhotoDetector {
 
         // 2) kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
         for (int di = 0; di < nDisc; di++) {
-            float cx = discs[di * 4], cy = discs[di * 4 + 1], dr = discs[di * 4 + 2];
+            float cx = discs[di * Detector.DISC], cy = discs[di * Detector.DISC + 1], dr = discs[di * Detector.DISC + 2];
             Arrays.fill(cnt, 0);
             int inb = 0;
             for (int a = 0; a < 16; a++) {
@@ -408,7 +408,7 @@ final class PhotoDetector {
                     if (g[cj * gw + ci] == fillCls) { fillRgb = cellRgb[cj * gw + ci]; break; }
                 }
             }
-            float mr = Math.max(dr * 1.3f, discs[di * 4 + 3]);
+            float mr = Math.max(dr * 1.3f, discs[di * Detector.DISC + 3]);
             int i0 = Math.max(0, (int) ((cx - mr) / CELL)), i1 = Math.min(gw - 1, (int) ((cx + mr) / CELL));
             int j0 = Math.max(0, (int) ((cy - mr - y0) / CELL)), j1 = Math.min(gh - 1, (int) ((cy + mr - y0) / CELL));
             for (int j = j0; j <= j1; j++) {

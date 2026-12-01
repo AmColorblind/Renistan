@@ -77,6 +77,12 @@ public class CaptureService extends Service {
     private int[] rowBuf;
     private ChangeClock clock;           // ekranin hangi yerinin ne zaman degistigi ("kanit yoksa degisiklik yok")
     private volatile boolean needRef;    // acma-kapama / yakalama donusu: ekran degisim saati sifirlansin (bg thread yapar)
+    // Ekran oturma kapisi (bg thread): acilista ve buyuk ekran degisiminde (pencere solmasi, sayfa degisimi) simgeler
+    // silinir, ekran oturunca sifirdan taranir. Eski simgelerin maskeleri yeni sahneyi bozup kalici hayalet ya da eksik
+    // simge birakiyordu; simgesiz kareden tarama gecmise bagli olmayan tek dogru sonucu verir.
+    private boolean gateOpen;
+    private int gateCalm, gateTries;
+    private long noClearUntil;           // bu ana kadar buyuk degisim simgeleri silmez (video / surekli hareket)
     private int quietScans;              // ust uste kac taramada ne ekran ne simgeler degisti
     private float[] drawnPacked = ChangeClock.EMPTY; // simdi ekranda cizili simgeler (ChangeClock.pack)
     private volatile int emptyStreak;
@@ -564,6 +570,22 @@ public class CaptureService extends Service {
         return true;
     }
 
+    /** Tum simgeleri, izleri ve ekran degisim saatini sil (bg thread). */
+    private void clearAll() {
+        clock.reset(ChangeClock.EMPTY);
+        drawnPacked = ChangeClock.EMPTY;
+        quietScans = 0;
+        emptyStreak = 0;
+        pendTries = 0;
+        lastBadge = 0;
+        lastStyle = -1;
+        lastItems = Collections.emptyList();
+        discsA = new float[0];
+        discsB = new float[0];
+        stabilizer.reset();
+        overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
+    }
+
     private void onFrame(ImageReader r) {
         if (processFrame(r)) afterFrame();
     }
@@ -609,6 +631,9 @@ public class CaptureService extends Service {
                 discsB = new float[0];
                 stabilizer.reset();
                 overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
+                gateOpen = false; // eski modun simgeleri ekranda kalmis olabilir: ekran oturunca sifirdan tara
+                gateCalm = 0;
+                gateTries = 0;
             }
             if (needRef) {
                 // simgeler acildi / yakalama geri geldi: ekran degisim saati bastan baslasin
@@ -646,6 +671,27 @@ public class CaptureService extends Service {
             }
             // Ekran degisti mi: son bilinen kareyle karsilastir (kendi simgelerimizin degisen yerleri ve dugme bolgesi haric)
             int nflag = clock.diff(pixels, firstRow, bx0, by0, bx1, by1);
+            int roiPx = (capH - firstRow) * capW;
+            if (gateOpen && !photo && clock.hasRef() && now >= noClearUntil
+                    && nflag > (int) (ChangeClock.CLEAR_FRAC * roiPx)) {
+                clearAll(); // ekran bastan sona degisiyor: eski simgeler artik yanlis, sifirdan basla
+                gateOpen = false;
+                gateCalm = 0;
+                gateTries = 0;
+            }
+            if (!gateOpen) {
+                // Ekran ust uste GATE_CALM karede neredeyse hic degismemis olmali (ilk kare referanstir, sayilmaz)
+                boolean calm = clock.hasRef() && nflag <= (int) (ChangeClock.GATE_FRAC * roiPx);
+                gateCalm = calm ? gateCalm + 1 : 0;
+                boolean timeout = ++gateTries > ChangeClock.GATE_TRIES;
+                if (gateCalm >= ChangeClock.GATE_CALM || timeout) {
+                    gateOpen = true;
+                    if (timeout) noClearUntil = now + 10000; // ekran hic oturmadi: bir sure silme
+                } else {
+                    clock.commit(stabilizer.scanNo() + 1, pixels);
+                    return true;
+                }
+            }
             boolean sceneChanged = nflag > ChangeClock.SCENE_THR;
             // Ekran degismedi + simgelerimiz oturdu (son 2 taramada degismedi) -> bos yere tarama yapma.
             // Tek istisna: onay bekleyen simge varsa (yeni simge 2 taramada onaylanir) en cok 6 kez daha tara
@@ -673,12 +719,12 @@ public class CaptureService extends Service {
             List<Detector.Item> raw;
             int bdg = 0;
             if (photo) {
-                photoDetector.setSymbolDiscs(all, all.length / 4);
+                photoDetector.setSymbolDiscs(all, all.length / Detector.DISC);
                 photoDetector.setIgnoreRect(bx0, by0, bx1, by1); // kendi yuzen dugmemiz (koyu) siyah diye etiketlenmesin
                 raw = photoDetector.detect(pixels, prefs.getInt("yogun", PhotoDetector.MID));
                 bdg = photoDetector.badge();
             } else {
-                detector.setSymbolDiscs(all, all.length / 4);
+                detector.setSymbolDiscs(all, all.length / Detector.DISC);
                 raw = detector.detect(pixels);
             }
             if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;
@@ -696,14 +742,17 @@ public class CaptureService extends Service {
             }
             int style = prefs.getInt("stil", 0);
             boolean plate = prefs.getInt("zemin", 0) == 1;
-            float sf = prefs.getInt("boyut", 100) / 100f;
-            float[] nd = new float[items.size() * 4];
+            float sf = Detector.clampSize(prefs.getInt("boyut", 100)) / 100f;
+            float[] nd = new float[items.size() * Detector.DISC];
             for (int i = 0; i < items.size(); i++) {
                 Detector.Item it = items.get(i);
-                nd[i * 4] = it.x;
-                nd[i * 4 + 1] = it.y;
-                nd[i * 4 + 2] = Detector.symbolRadius(it, sf);
-                nd[i * 4 + 3] = Detector.fillRadius(it, sf);
+                int o = i * Detector.DISC;
+                nd[o] = it.x;
+                nd[o + 1] = it.y;
+                nd[o + 2] = Detector.symbolRadius(it, sf);
+                nd[o + 3] = Detector.fillRadius(it, sf);
+                nd[o + 4] = Detector.innerRadius(it);
+                nd[o + 5] = it.cls;
             }
             discsB = discsA;
             discsA = nd;

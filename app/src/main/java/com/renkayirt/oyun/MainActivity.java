@@ -173,14 +173,14 @@ public class MainActivity extends Activity {
 
         final TextView sizeLabel = label(root, "", 18, true);
         SeekBar size = new SeekBar(this);
-        size.setMax(100);
-        int curSize = prefs.getInt("boyut", 100);
-        size.setProgress(curSize - 60);
+        size.setMax(Detector.SIZE_MAX - Detector.SIZE_MIN);
+        int curSize = Detector.clampSize(prefs.getInt("boyut", 100));
+        size.setProgress(curSize - Detector.SIZE_MIN);
         sizeLabel.setText("Simge boyutu: %" + curSize);
         size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
-                int v = 60 + progress;
+                int v = Detector.SIZE_MIN + progress;
                 sizeLabel.setText("Simge boyutu: %" + v);
                 prefs.edit().putInt("boyut", v).apply();
                 refreshViews();
