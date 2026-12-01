@@ -108,7 +108,10 @@ public class CaptureService extends Service {
     private int btnSize;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile boolean showStats = true;
-    private volatile String[] statLines = new String[]{"tarama -", "- tarama/sn", "- kare/sn", "titreme D0 T0", "son -"};
+    private volatile String[] statLines = new String[]{"tarama -", "- tarama/sn", "- kare/sn", "titreme/dk D0 T0", "son -"};
+    // Titreme sayaclari toplamdir (hiz gostermez): son 60 saniyedeki D ve T sayisi icin saniye basina fark tutulur
+    private final int[] flickRecD = new int[60], flickRecT = new int[60];
+    private int flickRecPos, flickPrevD, flickPrevT;
     private volatile int btnScrX, btnScrY, btnScrW, btnScrH; // dugmenin ekrandaki yeri
     private int statFrames, statScans;
     private long statDetNs, statLastTick;
@@ -355,12 +358,12 @@ public class CaptureService extends Service {
         }
     }
 
-    /** Simge katmani ekrandan kisaysa (gezinme cubugu acik) kac px kisa oldugunu olcum yazisina ekler: " kısa138". */
+    /** Simge katmani ekrandan kisaysa (gezinme cubugu acik) kac px kisa oldugunu olcum yazisina ekler: " k138". */
     private String shortText() {
         OverlayView ov = overlay;
         if (ov == null || ov.getHeight() <= 0) return "";
         int dh = realH - ov.getHeight();
-        return dh > 2 ? " kısa" + dh : "";
+        return dh > 2 ? " k" + dh : "";
     }
 
     /** Saniyede bir (bg thread): sayaclari yazilara cevirir, dugmeyi yeniler. */
@@ -374,16 +377,27 @@ public class CaptureService extends Service {
         String last = "-";
         int lr = stabilizer.lastReason;
         int lc = stabilizer.lastCls;
-        if (lr >= 0 && lc >= 0 && lc < SymbolPainter.LETTERS.length) {
-            last = SymbolPainter.LETTERS[lc] + " " + Math.round(stabilizer.lastX) + "," + Math.round(stabilizer.lastY)
+        if (lr >= 0 && lc > 0 && lc < SymbolPainter.CODES.length) {
+            last = SymbolPainter.CODES[lc] + " " + Math.round(stabilizer.lastX) + "," + Math.round(stabilizer.lastY)
                     + " " + (lr == 0 ? "D" : "T") + stabilizer.lastGone;
         }
         if (tempTick++ % 3 == 0) battTempText = readBatteryTempText(); // sicaklik yavas degisir: 3 saniyede bir oku
+        int fd = stabilizer.flickD, ft = stabilizer.flickT;
+        flickRecD[flickRecPos] = fd >= flickPrevD ? fd - flickPrevD : fd; // sayac sifirlandiysa yeni deger farktir
+        flickRecT[flickRecPos] = ft >= flickPrevT ? ft - flickPrevT : ft;
+        flickPrevD = fd;
+        flickPrevT = ft;
+        flickRecPos = (flickRecPos + 1) % flickRecD.length;
+        int minD = 0, minT = 0;
+        for (int i = 0; i < flickRecD.length; i++) {
+            minD += flickRecD[i];
+            minT += flickRecT[i];
+        }
         statLines = new String[]{
                 "tarama " + lastDet + " ms",
                 String.format(java.util.Locale.US, "%.1f", statScans * 1000f / el) + " tarama/sn",
                 Math.round(statFrames * 1000f / el) + " kare/sn" + battTempText,
-                "titreme D" + stabilizer.flickD + " T" + stabilizer.flickT + shortText(),
+                "titreme/dk D" + minD + " T" + minT + shortText(),
                 "son " + last};
         statFrames = 0;
         statScans = 0;
@@ -759,7 +773,7 @@ public class CaptureService extends Service {
                 lastCostMs = SystemClock.uptimeMillis() - t0;
                 return true;
             }
-            int style = prefs.getInt("stil", 0);
+            int style = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
             boolean plate = prefs.getInt("zemin", 0) == 1;
             float sf = Detector.clampSize(prefs.getInt("boyut", 100)) / 100f;
             float[] nd = new float[items.size() * Detector.DISC];

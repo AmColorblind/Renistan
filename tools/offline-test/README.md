@@ -10,7 +10,9 @@ tools/offline-test/build.sh /tmp/offline-test          # derle (ürün kaynağı
 tools/offline-test/run-suite.sh /tmp/offline-test RESIM_DIZINI [sonuc.txt]
 tools/offline-test/run-fuzz.sh  /tmp/offline-test 3 4 SYN1=a.png SYN2=b.png
 tools/offline-test/sweep-size.sh /tmp/offline-test a.png b.png
+java -cp /tmp/offline-test/classes com.renkayirt.oyun.StylePreview GIRIS.png CIKIS.png simple|photo YOGUNLUK PLAKA(0|1) [STIL 2|3] [CIKTI_GENISLIK] [BOYUT_CARPANI]   # tek kare simge önizlemesi
 ```
+`StylePreview` tek bir ekran görüntüsü üzerinde simgelerin nasıl görüneceğini PNG olarak çizer (algılama + gerçek `SymbolPainter`, telefondaki gibi %80 saydamlık, stabilizer yok); tasarım karşılaştırması (Çerçeve / sarı plaka vb.) için kullanılır, test sonucu üretmez.
 `RESIM_DIZINI` en az 2 ekran görüntüsü içermeli. **Gerçek oyun ekran görüntüleri depoya KONMAZ (telif)**; depoda yalnız kendi ürettiğimiz sahneler kullanılır: `python3 tools/emulator-test/make_scene.py --toplu /tmp/sahneler /tmp/gt 720x1280 1,2` (yalnız `oyun_*_720x1280.png` dosyalarını bir dizine koy). Gerçek ekran görüntüleriyle denemek isteyen onları depo dışında tutar.
 
 Eski akışı karşılaştırmak için: `NOGATE=1 NOCLEAR=1 NOSETTLE=1` (ekran oturma kapısı, büyük değişimde silme ve oturma taraması kapalı; değişkenin **var olması** yeter, `=0` yazmak da kapatır) ya da `mod=base`. Eski bir sürümü ölçmek için `SRC=<eski kaynak dizini> build.sh /tmp/eski`.

@@ -110,7 +110,7 @@ public class MainActivity extends Activity {
         sv.addView(root);
 
         label(root, "RenkAyırt Oyun", 26, true);
-        label(root, "Ekrandaki renklerin üstüne küçük şekil, harf, sayı veya 3 harfli renk kısaltması koyar. "
+        label(root, "Ekrandaki renklerin üstüne 3 harfli renk kısaltması (ya da sayı) koyar. "
                 + "Önce 1. adımı yap, sonra 2. adımla başlat, sonra oyuna geç. "
                 + "Ekranda çıkan yuvarlak ON/OFF düğmesine dokunarak simgeleri açıp kapatırsın. "
                 + "Düğmeyi basılı tutarsan bu ekran açılır, sürüklersen yerini değiştirirsin. "
@@ -152,15 +152,17 @@ public class MainActivity extends Activity {
 
         label(root, "Simge stili", 18, true);
         RadioGroup styles = new RadioGroup(this);
-        String[] styleNames = {"Şekiller", "Harfler", "Sayılar", "3 harf (renk kısaltması)"};
-        int curStyle = prefs.getInt("stil", 0);
+        // Sekil ve harf stilleri kaldirildi (1 Aralik 2026): kayitli deger 2 = sayi, 3 = 3 harf; eski 0 / 1 -> 3 harf
+        String[] styleNames = {"3 harf (renk kısaltması)", "Sayılar"};
+        int[] styleVals = {SymbolPainter.STYLE_CODE, SymbolPainter.STYLE_NUMBER};
+        int curStyle = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
         for (int i = 0; i < styleNames.length; i++) {
             RadioButton rb = new RadioButton(this);
             rb.setText(styleNames[i]);
             rb.setTextColor(0xFFFFFFFF);
-            rb.setId(100 + i);
+            rb.setId(100 + styleVals[i]);
             styles.addView(rb);
-            if (i == curStyle) rb.setChecked(true);
+            if (styleVals[i] == curStyle) rb.setChecked(true);
         }
         styles.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
             @Override
@@ -195,10 +197,11 @@ public class MainActivity extends Activity {
         root.addView(size);
 
         label(root, "Simge zemini", 18, true);
-        addRadios(root, new String[]{"Çerçeve (açık simge, siyah kenarlık)", "Koyu plaka (koyu zemine beyaz simge)"},
+        addRadios(root, new String[]{"Çerçeve (açık simge, siyah kenarlık)", "Sarı plaka (sarı zemine siyah simge)"},
                 "zemin", 500, 0);
-        TextView plateInfo = label(root, "Çerçeve: şimdiki görünüm. Koyu plaka: simge koyu bir zeminin üstüne beyaz yazılır; "
-                + "beyaz ya da siyah zeminde de net okunur. En alttaki simge listesinde ikisini de görebilirsin.", 13, false);
+        TextView plateInfo = label(root, "Çerçeve: koyu renklerde çok net. Sarı plaka: sarı zemine siyah yazı; "
+                + "açık ya da koyu her renkte net okunur (sarı, renk körlerinin de iyi seçtiği bir renktir). "
+                + "En alttaki simge listesinde ikisini de görebilirsin.", 13, false);
         plateInfo.setTextColor(0xFFB0B0B0);
 
         label(root, "Mod", 18, true);
@@ -271,8 +274,9 @@ public class MainActivity extends Activity {
         TextView statInfo = label(root, "ON/OFF düğmesinin yanındaki 5 satır: tarama = bir taramanın süresi, "
                 + "tarama/sn = saniyede kaç tarama, kare/sn = sistemin saniyede verdiği kare "
                 + "(yanındaki sayı pil sıcaklığı, derece). "
-                + "titreme = bir karonun simgesi silinip kısa sürede geri geldi: D = yerine başka şey göründü, "
-                + "T = bir süre bulunamadı. son = en son olan (harf, yer, neden, kaç tarama yoktu).", 13, false);
+                + "titreme/dk = son 1 dakikada bir karonun simgesi silinip kısa sürede geri geldi: D = yerine başka şey göründü, "
+                + "T = bir süre bulunamadı (sabit ekranda 0 olmalı; sondaki k138 = simge katmanı 138 piksel kısa). "
+                + "son = en son olan (renk kodu, yer, neden, kaç tarama yoktu).", 13, false);
         statInfo.setTextColor(0xFFB0B0B0);
 
         TextView verInfo = label(root, "Sürüm: " + versionText(), 13, false);
@@ -348,7 +352,7 @@ public class MainActivity extends Activity {
         @Override
         protected void onDraw(Canvas c) {
             SharedPreferences pr = getContext().getSharedPreferences("ayar", Context.MODE_PRIVATE);
-            int st = pr.getInt("stil", 0);
+            int st = SymbolPainter.normalizeStyle(pr.getInt("stil", SymbolPainter.STYLE_CODE));
             boolean plate = pr.getInt("zemin", 0) == 1;
             float y = 0f;
             for (int row : rows) {

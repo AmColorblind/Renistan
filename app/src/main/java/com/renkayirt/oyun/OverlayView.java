@@ -14,10 +14,10 @@ final class OverlayView extends View {
     private volatile List<Detector.Item> items = Collections.emptyList();
     private volatile int capW = 1;
     private volatile int capH = 1;
-    private volatile int style = 0;
+    private volatile int style = SymbolPainter.STYLE_CODE;
     private volatile float sizeF = 1f;
     private volatile int badge = 0; // Fotograf modu: ekranin cogunu kaplayan rengin sinifi (0 = yok)
-    private volatile boolean plate = false; // koyu plakali cizim (ayarlarda "Simge zemini")
+    private volatile boolean plate = false; // sari plakali cizim (ayarlarda "Simge zemini")
     private volatile int scrW = 0; // gercek ekran boyutu (piksel): yakalamanin kapsadigi alan; 0 = bilinmiyor
     private volatile int scrH = 0;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
