@@ -60,6 +60,16 @@ public final class Detector {
     private float[] discs = new float[0];
     private int nDisc = 0;
 
+    // ---- Degrade devam: soluk karolarin (ust parlak, alt koyu) alt yarisi sinif esiginin altina dusup karoyu ikiye boluyordu ----
+    private final boolean[] dmask;          // kendi simge dairelerimizin ici
+    private final int[] gCls, gRgb, gLen;   // sutun basina: tohum sinifi, son piksel rengi, tohumdan sonra kac satir
+    private final float[] gHue;             // sutun basina tohum tonu
+    private final int[] gRun;               // bu satirda ayni soluk sinifin yatay kosu uzunlugu (simge dairesi joker)
+    private static final int GROW_RUN = 26;      // tohum: en az bu kadar genis yatay kosu (karo; toplar bundan dar)
+    private static final int GROW_STEP = 9;      // dikeyde ust uste iki pikselin en buyuk kanal farki (degrade adimi ~2-4)
+    private static final int GROW_MAX = 32;      // son tohum pikselinden sonra en fazla bu kadar satir
+    private static final float GROW_HUE = 22f;   // tohum tonundan en fazla sapma (derece)
+
     /** Ekranda cizili sembol dairelerini (x, y, sembol yaricapi, doldurma yaricapi; kucuk olcekte) bildirir. */
     /**
      * Simge boyutu sinirlari (yuzde). %130 ustunde simge (ve zemini) kucuk nesneyi tamamen ortuyor; nesnenin rengi
@@ -107,6 +117,8 @@ public final class Detector {
         cls = new byte[n]; safe = new byte[n]; alt = new byte[n]; split = new byte[n]; parent = new int[n];
         minX = new int[n]; maxX = new int[n]; minY = new int[n]; maxY = new int[n]; area = new int[n];
         roots = new int[n];
+        dmask = new boolean[n];
+        gCls = new int[w]; gRgb = new int[w]; gLen = new int[w]; gHue = new float[w]; gRun = new int[w];
         for (int k = 0; k < ALL_DX.length; k++) linAll[k] = ALL_DY[k] * w + ALL_DX[k];
         for (int k = 0; k < STRICT_DX.length; k++) linStrict[k] = STRICT_DY[k] * w + STRICT_DX[k];
     }
@@ -332,6 +344,7 @@ public final class Detector {
         }
 
         // Kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
+        Arrays.fill(dmask, false);
         for (int di = 0; di < nDisc; di++) {
             float cx = discs[di * DISC], cy = discs[di * DISC + 1], dr = discs[di * DISC + 2];
             // Halka nesnenin icinde kalmali: simge buyudukce 1.5 x yaricap nesnenin disina (komsu renge) cikiyordu
@@ -358,9 +371,10 @@ public final class Detector {
             for (int yy = yy0; yy <= yy1; yy++)
                 for (int xx = x0; xx <= x1; xx++) {
                     float ddx = xx - cx, ddy = yy - cy;
-                    if (ddx * ddx + ddy * ddy <= mr * mr) cls[yy * w + xx] = fillCls;
+                    if (ddx * ddx + ddy * ddy <= mr * mr) { cls[yy * w + xx] = fillCls; dmask[yy * w + xx] = true; }
                 }
         }
+        growGradient(px, y0);
 
         // kasa gibi buyuk soluk mavi bolgeleri disarida birak
         int ns = safeN > 2200 ? label(safe, y0, false) : 0;
@@ -416,6 +430,85 @@ public final class Detector {
         for (Cand c : acc) out.add(new Item(c.x, c.y, c.w, c.h, c.cls, false));
         for (Cand c : accBalls) out.add(new Item(c.x, c.y, c.r * 2f, c.r * 2f, c.cls, true));
         return out;
+    }
+
+    private static boolean pale(int k) {
+        return k == WHITE || k == PINK || k == CYAN || k == LAVENDER || k == PERI || k == MINT || k == CREAM || k == PEACH || k == ROSE;
+    }
+
+    /** Ton (0..360); renk grisse (mx == mn) 0. */
+    private static float hueOf(int r, int g, int b) {
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        if (mx == mn) return 0f;
+        float d = mx - mn, hue;
+        if (mx == r) hue = 60f * ((g - b) / d);
+        else if (mx == g) hue = 60f * ((b - r) / d + 2f);
+        else hue = 60f * ((r - g) / d + 4f);
+        return hue < 0 ? hue + 360f : hue;
+    }
+
+    /**
+     * Parlak karolarin golgeli alt yarisi (ust: acik pembe / acik mavi / beyaz, alt: ayni tonun koyusu) sinif esiginin
+     * altina dusup ya sinifsiz kaliyor ya da kardes sinifa (pembe -> eflatun) geciyordu; karo ikiye bolunup kucuk toplar
+     * ("PEM PEM", "EFL EFL") ciktiyordu ve ekranin hafif kararip acilmasi (nefes) sinirin yerini oynatip etiketi titretiyordu.
+     * Cozum: soluk sinifli bir pikselin hemen altindaki, ona dikeyde yumusak (kucuk adimli) bagli ve ayni tonda pikseller
+     * ayni sinifa katilir. Kendi simge dairelerimizin ici atlanir (nesne altinda devam eder).
+     */
+    private void growGradient(int[] px, int y0) {
+        Arrays.fill(gCls, 0);
+        for (int y = y0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; ) {
+                int k = cls[row + x] & 0xFF;
+                if (dmask[row + x] || !pale(k)) { gRun[x++] = 0; continue; }
+                int x2 = x;
+                while (x2 < w && ((cls[row + x2] & 0xFF) == k || dmask[row + x2])) x2++;
+                for (int q = x; q < x2; q++) gRun[q] = x2 - x;
+                x = x2;
+            }
+            for (int x = 0; x < w; x++) {
+                int i = row + x;
+                int st = gCls[x];
+                if (dmask[i]) {
+                    if (st != 0) { cls[i] = (byte) st; gLen[x]++; }
+                    continue;
+                }
+                int k = cls[i] & 0xFF;
+                int c = px[i] & 0xFFFFFF;
+                int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                if (pale(k) && gRun[x] >= GROW_RUN) {
+                    gCls[x] = k;
+                    gRgb[x] = c;
+                    gLen[x] = 0;
+                    gHue[x] = k == WHITE ? 0f : hueOf(r, g, b);
+                    continue;
+                }
+                if (st == 0) continue;
+                int p = gRgb[x];
+                int pr = (p >> 16) & 255, pg = (p >> 8) & 255, pb = p & 255;
+                boolean ok = gLen[x] < GROW_MAX
+                        && Math.abs(r - pr) <= GROW_STEP && Math.abs(g - pg) <= GROW_STEP && Math.abs(b - pb) <= GROW_STEP;
+                if (ok) {
+                    int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+                    float s = mx == 0 ? 0f : (mx - mn) / (float) mx;
+                    if (mx < 140) ok = false;                                  // cok koyu (v < 0.55)
+                    else if (st == WHITE) ok = s < 0.14f;                       // beyazin devami: gri
+                    else if (s < 0.12f) ok = false;
+                    else {
+                        float dh = Math.abs(hueOf(r, g, b) - gHue[x]);
+                        if (dh > 180f) dh = 360f - dh;
+                        ok = dh <= GROW_HUE;
+                    }
+                }
+                if (ok) {
+                    cls[i] = (byte) st;
+                    gRgb[x] = c;
+                    gLen[x]++;
+                } else {
+                    gCls[x] = 0;
+                }
+            }
+        }
     }
 
     /** Etiketli parcalari gezer: blok (unit) ya da top adaylari toplar. Ertelenen beyaz parca sayisini dondurur. */

@@ -24,6 +24,7 @@ import java.util.List;
  * Secenekler:
  *   noise      : sag alt kosede 1-2 degerlik sabit gurultu (ekran "canli ama degismiyor")
  *   anim       : alt kisimda hareket eden kucuk parlak kare
+ *   breathe    : tum ekran 3 sn'lik dalgayla 0..8/255 kararir (emulator sahnesindeki "nefes"; sinif sinirindaki pikselleri oynatir)
  *   lag=0|1    : simgelerin yakalanan goruntuye yansimasi 1 kare gecikmeli mi
  *   fl=N       : N KARE gecikme (atlanan kareler dahil; gercek cihaza daha yakin). Verilirse lag= yok sayilir
  *   fms=N      : yapay saatte kare basi ms (varsayilan 165 = Basit ve Karmasik-Normal tarama araligi; Karmasik-Asiri = 83); win=N: simge belirme penceresi (ms; verilmezse urundeki gibi tarama araligi x 6, en az 1000 en cok 4000)
@@ -172,7 +173,7 @@ public class StaticLoop3 {
         PLATE = false;
         String mod = "base";
         int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
-        boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
+        boolean verbose = false, noise = false, anim = false, breathe = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
         float wx0 = -1, wy0 = -1, wr0 = 0; boolean gateOn = System.getenv("NOGATE") == null, clearOn = System.getenv("NOCLEAR") == null;
         String dump = null; String scene2 = null, erase = null, swap = null, fill = null; int at = -1, shiftDy = 0, fade = 0; long winOpt = -1;
         String framesDir = null, vidDir = null; double srcFps = 30; boolean validOpt = false;
@@ -185,6 +186,7 @@ public class StaticLoop3 {
             else if (a[i].equals("v")) verbose = true;
             else if (a[i].equals("noise")) noise = true;
             else if (a[i].equals("anim")) anim = true;
+            else if (a[i].equals("breathe")) breathe = true;
             else if (a[i].equals("sum")) summary = true;
             else if (a[i].equals("extras")) extrasOpt = true;
             else if (a[i].equals("gate=0")) gateOn = false;
@@ -341,7 +343,17 @@ public class StaticLoop3 {
                 }
                 sc = bl;
             }
-            if (noise || anim) sc = sc.clone();
+            if (noise || anim || breathe) sc = sc.clone();
+            if (breathe) {
+                // Emulator sahnesindeki "nefes": tum ekran 3 sn'lik dalgayla 0..8/255 kararir (SahneActivity gurultu=true)
+                int al = Math.round(4f + 4f * (float) Math.sin((double) s * fms * 2.0 * Math.PI / 3000.0));
+                if (al > 0) for (int i = 0; i < W * H; i++) {
+                    int p = sc[i];
+                    int r = ((p >> 16) & 255), g = ((p >> 8) & 255), b = (p & 255);
+                    r -= Math.round(r * al / 255f); g -= Math.round(g * al / 255f); b -= Math.round(b * al / 255f);
+                    sc[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                }
+            }
             if (noise) { int q = (H - 3) * W + (W - 3); sc[q] = (sc[q] & 0xFFFFFF00) | ((sc[q] + (s & 1) * 3) & 0xFF); }
             if (anim) {
                 int bx = 20 + (s * 3) % (W - 60), byy = H - 70;

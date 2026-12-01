@@ -13,6 +13,8 @@ TMP=$(mktemp)
 {
 echo "### BITISIK KAROLAR (sentetik: golgeli alt kenar komsu karoya yapismamali; her karo tam bir simge ve dogru sinif)"
 java -cp "$CP" com.renkayirt.oyun.TileMergeCheck 2>&1 | grep -v "Picked up"
+echo "### SOLUK KAROLAR (sentetik: ust parlak, alt koyu karo ikiye bolunup minik toplara donmemeli; karanlik 0 / 4 / 8)"
+java -cp "$CP" com.renkayirt.oyun.PaleTileCheck 2>&1 | grep -v "Picked up"
 echo "### STATIK (120 tarama, gurultu var; yansima gecikmesi: lag=0/1 ve fl=2/4 kare)"
 for lg in lag=0 lag=1 fl=2 fl=4; do
   echo "-- $lg"
@@ -31,6 +33,8 @@ for lg in lag=1 fl=2; do echo -n "fade $lg  "; run "${F[0]}" simple 0 3 1.0 0.8 
 echo "### HAREKETLI KUCUK NESNE (urun akisi; yansima gecikmesi 0 / 2 kare)"
 for m in base prod; do run "${F[0]}" simple 0 3 1.0 0.8 120 noise anim mod=$m | tail -n 1; done
 run "${F[0]}" simple 0 3 1.0 0.8 120 noise anim fl=2 mod=prod | tail -n 1
+echo "### NEFES + HAREKETLI NESNE (tum ekran 3 sn dalgayla 0..8/255 kararir; soluk karolarin simgeleri yanip sonmemeli)"
+for f in "${F[@]}"; do run "$f" simple 0 3 1.0 0.8 120 noise anim breathe mod=prod | tail -n 1; done
 if [ "$HIZ" != "kisa" ]; then
 echo "### FOTOGRAF MODU (yogunluk 0,1,2)"
 for d in 0 1 2; do run "${F[0]}" photo $d 3 1.0 0.8 120 noise lag=0 mod=prod | tail -n 1; done
@@ -47,6 +51,7 @@ while IFS= read -r l; do
       [ "$d" != "0" ] && bad="$bad [D=$d: ${l:0:24}]"
       [ "$tt" != "0" ] && bad="$bad [T=$tt: ${l:0:24}]" ;;
     *"karo-birlesme: KALDI"*) bad="$bad [karo-birlesme]" ;;
+    *"soluk-karo: KALDI"*) bad="$bad [soluk-karo]" ;;
     *"+40:"*)
       end=$(echo "$l" | sed -E 's/.*\+40:([0-9]+\/[0-9]+).*/\1/')
       [ "$end" != "0/0" ] && bad="$bad [gecis-sonu=$end]" ;;
