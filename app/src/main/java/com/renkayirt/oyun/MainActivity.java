@@ -352,6 +352,50 @@ public class MainActivity extends Activity {
                 + "T = bir süre bulunamadı (sabit ekranda 0 olmalı; sondaki k138 = simge katmanı 138 piksel kısa). "
                 + "son = en son olan (renk kodu, yer, neden, kaç tarama yoktu).");
 
+        // Test kaydı: taranan kareyi ve bulunan simgeleri saklar (harici ekran kaydı yakalamamızı durdurduğu için)
+        CheckBox recBox = new CheckBox(this);
+        recBox.setText("Test kaydı (kareleri sakla)");
+        recBox.setTextColor(0xFFFFFFFF);
+        recBox.setChecked(prefs.getBoolean("kayit", false));
+        recBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                prefs.edit().putBoolean("kayit", on).apply();
+            }
+        });
+        root.addView(recBox);
+        new Info(root, "Test kaydı ne yapar?",
+                "Açıkken uygulama, taradığı ekranı (kendi simgelerimiz dahil, taramadaki küçük boyutta) her 3 saniyede bir "
+                + "ve titreme ya da çift etiket olunca (öncesiyle birlikte) saklar; yanına bulunan simge listesini, ölçüm yazısını "
+                + "ve cihaz bilgisini yazar. En fazla 250 kare tutulur, eskileri silinir. Ekranda ne varsa kareye girer: "
+                + "mesaj gibi özel şeyler açıkken kapatın. \"Kaydı zip yap\" tek zip dosyasını İndirilenler klasörüne yazar; "
+                + "oradan sohbete ekleyebilirsiniz. Açıkken biraz daha fazla pil kullanır, sadece test için.");
+        button(root, "Kaydı zip yap (İndirilenler)", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Toast.makeText(MainActivity.this, "Zip hazırlanıyor, bekleyin...", Toast.LENGTH_SHORT).show();
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final String r = TestRecorder.zip(MainActivity.this);
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                Toast.makeText(MainActivity.this, r, Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        button(root, "Kaydı sil", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                int n = TestRecorder.clear(MainActivity.this);
+                Toast.makeText(MainActivity.this, n + " dosya silindi", Toast.LENGTH_SHORT).show();
+            }
+        });
+
         TextView verInfo = label(root, "Sürüm: " + versionText(), 13, false);
         verInfo.setTextColor(0xFFB0B0B0);
 

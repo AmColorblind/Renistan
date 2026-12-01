@@ -125,6 +125,7 @@ public class CaptureService extends Service {
     private String battTempText = ""; // kare/sn satirinin yanindaki pil sicakligi, ornegin " 41.2°"
     private int tempTick;
     private String memText = "";      // kare/sn satirinin sonundaki uygulama bellegi (PSS), ornegin " 183MB"
+    private TestRecorder recorder;    // test kaydi (ayarda "kayit" aciksa); yalniz bg thread'den kullanilir
     private int memTick;
     // "1 dk once" yan kutusu: son 61 saniyenin yazilari; dolunca en eski kayit tam 60 saniye onceki degerdir
     private final String[][] statHist = new String[61][];
@@ -399,6 +400,7 @@ public class CaptureService extends Service {
         int fd = stabilizer.flickD, ft = stabilizer.flickT;
         flickRecD[flickRecPos] = fd >= flickPrevD ? fd - flickPrevD : fd; // sayac sifirlandiysa yeni deger farktir
         flickRecT[flickRecPos] = ft >= flickPrevT ? ft - flickPrevT : ft;
+        boolean flickNow = flickRecD[flickRecPos] > 0 || flickRecT[flickRecPos] > 0; // bu saniye titreme sayaci artti mi
         flickPrevD = fd;
         flickPrevT = ft;
         flickRecPos = (flickRecPos + 1) % flickRecD.length;
@@ -420,6 +422,18 @@ public class CaptureService extends Service {
         if (statHistN >= statHist.length) {
             String[] old = statHist[statHistPos]; // en eski kayit
             prevLines = new String[]{old[0], old[1], old[2], old[3], PREV_EMPTY[4]};
+        }
+        // test kaydi: ayar acik/kapali olunca baslar/durur; saniyelik olcum satiri ve titreme olayi iletilir
+        boolean wantRec = prefs.getBoolean("kayit", false);
+        if (wantRec && recorder == null) {
+            recorder = new TestRecorder(this, recHeader());
+        } else if (!wantRec && recorder != null) {
+            recorder.stop();
+            recorder = null;
+        }
+        if (recorder != null) {
+            recorder.stat(statLines);
+            if (flickNow) recorder.event();
         }
         statFrames = 0;
         statScans = 0;
@@ -576,6 +590,23 @@ public class CaptureService extends Service {
         return "";
     }
 
+    /** Test kaydinin baslik satiri: cihaz, ekran ve ayarlar (durum.txt). */
+    private String recHeader() {
+        StringBuilder b = new StringBuilder();
+        try {
+            b.append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" sdk=").append(Build.VERSION.SDK_INT)
+                    .append(" yakalama=").append(capW).append('x').append(capH).append(" ekran=").append(realW).append('x').append(realH)
+                    .append(" yogunluk=").append(getResources().getDisplayMetrics().density)
+                    .append(" genisRenk=").append(getResources().getConfiguration().isScreenWideColorGamut())
+                    .append(" mod=").append(prefs.getInt("mod", 0)).append(" hizk=").append(prefs.getInt("hizk", 0))
+                    .append(" yogun=").append(prefs.getInt("yogun", PhotoDetector.MID)).append(" stil=").append(prefs.getInt("stil", SymbolPainter.STYLE_CODE))
+                    .append(" boyut=").append(prefs.getInt("boyut", 100)).append(" zemin=").append(prefs.getInt("zemin", 0));
+        } catch (Exception e) {
+            b.append("(baslik okunamadi)");
+        }
+        return b.toString();
+    }
+
     /** Uygulamanin kullandigi bellegi (PSS) olcum yazisi icin metne cevirir, ornegin " 183MB". Okunamazsa bos metin dondurur. */
     private String readMemText() {
         try {
@@ -727,6 +758,12 @@ public class CaptureService extends Service {
                     pixels[o + x] = px;
                 }
             }
+            TestRecorder rec = recorder;
+            boolean recGrab = false;
+            if (rec != null) { // test kaydi: bu karenin tamami (tarama sonucuyla birlikte commit edilir)
+                rec.grab(ib, rowInts, capW, capH, rowBuf);
+                recGrab = true;
+            }
             // Ekran degisti mi: son bilinen kareyle karsilastir (kendi simgelerimizin degisen yerleri ve dugme bolgesi haric)
             int nflag = clock.diff(pixels, firstRow, bx0, by0, bx1, by1, now);
             int roiPx = (capH - firstRow) * capW;
@@ -843,6 +880,7 @@ public class CaptureService extends Service {
             lastStyle = style;
             lastSf = sf;
             lastItems = items;
+            if (recGrab) rec.commit(items, statLines, now);
             lastCostMs = SystemClock.uptimeMillis() - t0;
         } catch (Exception e) {
             // tek kare hatasi onemsiz, sonraki kare denenir
@@ -855,6 +893,9 @@ public class CaptureService extends Service {
     @Override
     public void onDestroy() {
         destroyed = true;
+        TestRecorder rec = recorder;
+        recorder = null;
+        if (rec != null) rec.stop();
         super.onDestroy();
         if (bg != null) {
             try {

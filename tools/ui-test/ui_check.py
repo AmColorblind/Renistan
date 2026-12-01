@@ -264,8 +264,13 @@ def servis_denemesi(w, h):
     if node is not None:
         E.tap(*E.center(node))
         time.sleep(1.5)
+    # test kaydi kutusunu ac (servis calisirken kare + log yazilsin)
+    node = find_visible(w, h, lambda t: t.startswith('Test kaydı (kareleri sakla)'))
+    if node is not None:
+        tap_node(node)
     p = prefs_now()
     check('U6 ayar mod=1 hizk=1', p.get('mod') == '1' and p.get('hizk') == '1', str(p))
+    check('U6 ayar kayit=true (Test kaydi kutusu)', p.get('kayit') == 'true', str(p))
     # Uygulamayi kapat (ayarlar diskte kalir) ve kanitli akisla ('cold_start2' ile ayni sira: sahne, sonra ana ekran) baslat:
     # ana ekran en ustte acilir, E.start_capture "2. Baslat" dugmesini hemen gorur.
     E.adb('shell', 'am', 'force-stop', PKG)
@@ -316,6 +321,25 @@ def servis_denemesi(w, h):
     check('U6 servis hala calisiyor', E.service_up())
     check('U6 simge geldi', ilk is not None, 'ilk=%s blob=%s' % (ilk, blobs))
     crash_free('U6')
+    # test kaydi: servis calisirken kare dosyalari + log yazildi mi
+    kd = '/sdcard/Android/data/%s/files/kayit' % PKG
+    out = E.sh('ls %s' % kd)
+    pngs = [x for x in out.split() if x.startswith('k') and x.endswith('.png')]
+    check('U6 test kaydi: kare dosyalari', len(pngs) >= 3, '%d png: %s' % (len(pngs), ' '.join(out.split())[:160]))
+    check('U6 test kaydi: durum.txt log.txt olcum.csv', all(n in out for n in ('durum.txt', 'log.txt', 'olcum.csv')))
+    E.log('  [bilgi] kayit durum: %s' % E.sh('head -c 400 %s/durum.txt' % kd).strip())
+    E.log('  [bilgi] kayit log: %s' % E.sh('head -c 500 %s/log.txt' % kd).strip().replace('\n', ' || '))
+    E.adb('shell', 'am', 'force-stop', PKG)
+    # zip: uygulamayi ac, "Kaydi zip yap" dugmesine bas, Indirilenler'de zip olusmali
+    E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
+    time.sleep(2.5)
+    node = find_visible(w, h, lambda t: t.startswith('Kaydı zip yap'))
+    check('U6 zip dugmesi bulundu', node is not None)
+    if node is not None:
+        tap_node(node)
+        time.sleep(8)
+        dl = E.sh('ls -l /sdcard/Download')
+        check('U6 zip Indirilenler klasorunde', 'RenkAyirt-kayit-' in dl, ' '.join(dl.split())[-160:])
     E.adb('shell', 'am', 'force-stop', PKG)
 
 
