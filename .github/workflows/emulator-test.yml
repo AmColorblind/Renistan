@@ -78,8 +78,8 @@ jobs:
           ls -la /tmp/apks
           git log --oneline -1
 
-      - name: APK derle (yeni + tani gunlugu; yalniz baslatma isi)
-        if: matrix.faz == 'S'
+      - name: APK derle (yeni + tani gunlugu; baslatma ve uzun kosu isleri)
+        if: contains(matrix.faz, 'S') || contains(matrix.faz, 'L')
         continue-on-error: true
         run: |
           git worktree add /tmp/yenidiag HEAD

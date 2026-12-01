@@ -5,6 +5,8 @@
 Kullanim:  python3 patch_diag.py /yol/CaptureService.java
 Eklenen: etiket RADIAG ile (logcat) her karenin 3x3 renk izgarasi (ilk 80 kare, sonra her 25.), her kararin nedeni
 (ATLA/TARA, ekran degisim sayisi, onay bekleyen simge, bos tarama sayisi ...) ve sessizce yutulan istisnalar.
+Ayrica "OLAY" satirlari: buyuk degisimde silme (TEMIZLE), yakalama kaybi (KAYIP), bos / cok az ham tespit (AZ-HAM),
+simge listesi guncelleme (GUNCELLE), kapi acilmasi (KAPI-ACIK), tasarruf modu vazgecme / bekcisi (TASARRUF-VAZGEC, WATCHDOG).
 Neden: "baslatinca simge gelmiyor" gibi durumlarda karelerin gercekten gelip gelmedigi, ekranin dogru olup olmadigi
 ve urunun neden tarama yapmadigi gorulsun.
 """
@@ -69,6 +71,36 @@ once('    private void onFrame(ImageReader r) {\n',
 
     private void onFrame(ImageReader r) {
 ''')
+
+# ---- olay gunlugu (etiket RADIAG, satir basi "OLAY"): simgelerin neden kayboldugunu zaman damgasiyla gormek icin ----
+once('                clearAll(); // ekran bastan sona degisiyor: eski simgeler artik yanlis, sifirdan basla\n',
+     '                android.util.Log.i("RADIAG", "OLAY TEMIZLE f" + diagN + " t=" + now + " nflag=" + nflag + " roiPx=" + roiPx\n'
+     '                        + " esik=" + (int) (ChangeClock.CLEAR_FRAC * roiPx));\n'
+     '                clearAll(); // ekran bastan sona degisiyor: eski simgeler artik yanlis, sifirdan basla\n')
+once('                lost = true;\n',
+     '                lost = true;\n'
+     '                android.util.Log.i("RADIAG", "OLAY KAYIP zeroTicks=" + zeroTicks + " t=" + SystemClock.uptimeMillis());\n')
+once('            lost = false;\n',
+     '            lost = false;\n'
+     '            android.util.Log.i("RADIAG", "OLAY KAYIP-BITTI t=" + SystemClock.uptimeMillis());\n')
+once('            if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;\n',
+     '            if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;\n'
+     '            if (raw.isEmpty() || (!lastItems.isEmpty() && raw.size() * 2 < lastItems.size()))\n'
+     '                android.util.Log.i("RADIAG", "OLAY AZ-HAM f" + diagN + " t=" + now + " ham=" + raw.size() + " onceki=" + lastItems.size()\n'
+     '                        + " emptyStreak=" + emptyStreak + " kapi=" + gateOpen);\n')
+once('                overlay.update(items, capW, capH, style, sf, bdg, plate);\n',
+     '                android.util.Log.i("RADIAG", "OLAY GUNCELLE f" + diagN + " t=" + now + " oge=" + items.size() + " onceki=" + lastItems.size()\n'
+     '                        + " kapi=" + gateOpen);\n'
+     '                overlay.update(items, capW, capH, style, sf, bdg, plate);\n')
+once('    private void giveUpSave() {\n',
+     '    private void giveUpSave() {\n'
+     '        android.util.Log.i("RADIAG", "OLAY TASARRUF-VAZGEC t=" + SystemClock.uptimeMillis());\n')
+once('                    gateOpen = true;\n',
+     '                    gateOpen = true;\n'
+     '                    android.util.Log.i("RADIAG", "OLAY KAPI-ACIK t=" + now + " calm=" + gateCalm + " tries=" + gateTries + " timeout=" + timeout);\n')
+once('        watchdogMiss++;\n',
+     '        watchdogMiss++;\n'
+     '        android.util.Log.i("RADIAG", "OLAY WATCHDOG miss=" + watchdogMiss + " fails=" + saveFails + " t=" + SystemClock.uptimeMillis());\n')
 
 open(path, 'w', encoding='utf-8').write(src)
 print('tani eklendi:', path)

@@ -387,6 +387,28 @@ def faz_konum(w, h, dens, apk, label_ek=''):
 
 # ------------------------------------------------------------------ F: titreme
 
+BOS_RESIM = [0]            # L fazinda yakalanan "simgeler kayboldu" resimlerinin sayisi (en cok 8)
+RADIAG_SON = [0.0]         # en son basilan olay satirinin (cihaz) zamani
+
+
+def radiag_olaylar(etiket, en_cok=60):
+    """Urunun (tani surumu) RADIAG OLAY satirlarini (son dokumden beri) zaman damgasiyla gunluge basar."""
+    out = adb('logcat', '-d', '-v', 'epoch', '-s', 'RADIAG:I', timeout=40)
+    yeni, son = [], RADIAG_SON[0]
+    for l in out.splitlines():
+        m = re.match(r'\s*(\d+\.\d+)\s', l)
+        if not m or 'OLAY' not in l:
+            continue
+        ts = float(m.group(1))
+        if ts > RADIAG_SON[0]:
+            yeni.append((ts, l))
+            son = max(son, ts)
+    RADIAG_SON[0] = son
+    log('  [RADIAG olay] %s: %d yeni satir (cihaz saati %.3f)' % (etiket, len(yeni), time.time()))
+    for ts, l in yeni[-en_cok:]:
+        log('    ' + re.sub(r'\s+', ' ', l)[:220])
+
+
 def gozle(label, base, mask, tbox, secs, settle):
     """Sahne zaten acik: 'settle' sn bekler, 'secs' sn ekran goruntusu + olcum yazisi + CPU toplar."""
     time.sleep(settle)
@@ -395,12 +417,37 @@ def gozle(label, base, mask, tbox, secs, settle):
     maps, crops = [], []
     last_hud = 0.0
     x0, y0, x1, y1 = tbox
+    uzun = label.startswith('L ')
+    prev_cells, peak, bos_t0, bos_ikinci = None, 0, None, False
     while time.time() - tm0 < secs:
         f = grab()
         if f is None:
             time.sleep(0.3)
             continue
-        maps.append(cellmap(f, base, mask))
+        m = cellmap(f, base, mask)
+        maps.append(m)
+        if uzun:
+            # simgeler bir anda kayboldu mu? (kayip aninin ekran goruntusu + zaman damgasi; urun olay gunlugu ile eslestirilir)
+            tn = time.time()
+            cells = int(m.sum())
+            peak = max(peak, cells)
+            if prev_cells is not None:
+                if bos_t0 is None and prev_cells > 100 and cells < 0.25 * prev_cells:
+                    bos_t0, bos_ikinci = tn, False
+                    log('  BOS-BASLADI %s epoch=%.3f hucre %d -> %d' % (label, tn, prev_cells, cells))
+                    if BOS_RESIM[0] < 8:
+                        BOS_RESIM[0] += 1
+                        emit_image('L-bos-%d' % BOS_RESIM[0], f)
+                elif bos_t0 is not None:
+                    if cells > 0.6 * peak:
+                        log('  BOS-BITTI %s epoch=%.3f sure=%.1f sn hucre=%d' % (label, tn, tn - bos_t0, cells))
+                        bos_t0 = None
+                    elif not bos_ikinci and tn - bos_t0 > 2.0 and BOS_RESIM[0] < 8:
+                        bos_ikinci = True
+                        BOS_RESIM[0] += 1
+                        emit_image('L-bos-%d-devam' % BOS_RESIM[0], f)
+                        log('  BOS-DEVAM %s epoch=%.3f hucre=%d' % (label, tn, cells))
+            prev_cells = cells
         if time.time() - last_hud >= 1.3:
             last_hud = time.time()
             crops.append(f[y0:y1, x0:x1].copy())
@@ -513,7 +560,9 @@ def faz_uzun(w, h, dens):
     if B is None:
         log('sahne goruntusu alinamadi: L iptal')
         return {}
-    if not cold_start2('uzun', APK_YENI, disp, lambda: sahne_resim(ad, noise=True, move=True)):
+    uzun_apk = APK_YENI_DIAG if os.path.exists(APK_YENI_DIAG) else APK_YENI
+    log('uzun kosu surumu: %s' % ('TANI (RADIAG olay gunlugu)' if uzun_apk == APK_YENI_DIAG else 'normal'))
+    if not cold_start2('uzun', uzun_apk, disp, lambda: sahne_resim(ad, noise=True, move=True)):
         log('baslamadi: L iptal')
         emit_image('L-basarisiz', grab_png())
         return {}
@@ -533,6 +582,8 @@ def faz_uzun(w, h, dens):
                 r['son_simge_blob'] = nblobs(maps[-1])
             rows.append(r)
             log('L pencere %d: pss_kb=%s pil=%s son_simge_blob=%s' % (i + 1, r['pss_kb'], r['pil_C'], r.get('son_simge_blob')))
+            if uzun_apk == APK_YENI_DIAG:
+                radiag_olaylar('pencere%d' % (i + 1))
             if i in (0, LONG_N - 1):
                 emit_image('L-pencere%d' % (i + 1), grab_png())
         except Exception:  # noqa
