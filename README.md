@@ -1,7 +1,7 @@
 # RenkAyırt Oyun
 
 Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, sayı veya 3 harfli renk kısaltması (BEY, SAR, MAV...) çizen Android uygulaması.
-Ücretsiz ve açık kaynak; kullanılan her şey (şekiller, adlar, kodlar, yazı tipi) telifsizdir.
+Ücretsiz ve açık kaynak (GPL-3.0); kullanılan her şey (şekiller, adlar, kodlar, yazı tipi) telifsizdir.
 
 - APK: GitHub'da **Actions** sekmesi → son çalışma → **RenkAyirt-APK**. Yeni APK kurmadan önce eskisini kaldır.
 - Kod: `app/src/main/java/com/renkayirt/oyun/`
@@ -78,3 +78,10 @@ Her renk tek kelimelik farklı bir ad alır; 3 harfli kod adın kısaltmasıdır
 | 28 | Bej | BEJ | üç dikey çizgi | Ψ |
 | 29 | Siyah | SYH | damla | İ |
 | 30 | Gri | GRİ | kum saati | Ü |
+
+## Lisans ve telif
+
+Telif hakkı © 2026 AmColorblind. Bu proje **GNU GPL-3.0** lisansıyla herkese ücretsiz verilir (bkz. `LICENSE`).
+Kullanabilir, kopyalayabilir, değiştirebilirsin. Değiştirip başkalarına dağıtırsan kendi sürümünün kaynak kodunu da GPL-3.0 ile
+açık ve ücretsiz vermek, telif satırını ve bu lisansı korumak zorundasın; kapalı (gizli kaynaklı) bir ürüne çeviremezsin.
+Uygulama ve kod yazılımı "olduğu gibi" verilir, garanti yoktur.

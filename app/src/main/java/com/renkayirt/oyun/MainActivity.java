@@ -406,6 +406,7 @@ public class MainActivity extends Activity {
 
         TextView verInfo = label(root, "Sürüm: " + versionText(), 13, false);
         verInfo.setTextColor(0xFFB0B0B0);
+        note(root, "© 2026 AmColorblind · GPL-3.0 (ücretsiz, açık kaynak)");
 
         label(root, "Simge listesi", 18, true);
         new Info(root, "Siyah ve Gri sadece Karmaşık modunda.",
