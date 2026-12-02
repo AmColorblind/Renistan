@@ -433,6 +433,7 @@ public class CaptureService extends Service {
         }
         if (recorder != null) {
             recorder.stat(statLines);
+            recorder.settings(recSettings());
             if (flickNow) recorder.event();
         }
         statFrames = 0;
@@ -591,6 +592,13 @@ public class CaptureService extends Service {
     }
 
     /** Test kaydinin baslik satiri: cihaz, ekran ve ayarlar (durum.txt). */
+    /** Kayit sirasinda degisebilen ayarlar (degisince durum.txt'ye yeni satir yazilir). */
+    private String recSettings() {
+        return "mod=" + prefs.getInt("mod", 0) + " hizk=" + prefs.getInt("hizk", 0)
+                + " yogun=" + prefs.getInt("yogun", PhotoDetector.MID) + " stil=" + prefs.getInt("stil", SymbolPainter.STYLE_CODE)
+                + " boyut=" + prefs.getInt("boyut", 100) + " zemin=" + prefs.getInt("zemin", 0);
+    }
+
     private String recHeader() {
         StringBuilder b = new StringBuilder();
         try {

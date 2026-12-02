@@ -31,7 +31,8 @@ import java.util.zip.ZipOutputStream;
  * goruntusu renkleri farkli (ornegin Display-P3 kodlu) verdigi icin, sorunlari gercek veriyle incelemek icin.
  *
  * Ne zaman kare saklar: her PERIOD_MS'de bir ve olay olunca (titreme sayaci artti ya da ayni renkten iki ust uste etiket
- * = "cift etiket"); olayda olaydan onceki son kareler de (RING) saklanir. En fazla MAX_FILES kare tutulur (eskiler silinir).
+ * = "cift etiket"); olayda olaydan onceki son kareler de (RING) saklanir. En fazla MAX_FILES kare tutulur; dolunca eski bolge
+ * seyreltilir (RecordThin: ilk kare ve son KEEP_RECENT kare kalir, olay kareleri kayirilir). Ayar degisince durum.txt'ye satir eklenir.
  * Dosyalar: uygulamanin kendi klasoru (disaridan izin gerekmez); "zip" Indirilenler'e tek dosya yapar.
  * Hicbir hata servisi bozmaz: bir hata olursa kayit kendini kapatir.
  * Hepsi yakalama is parcacigindan (bg) cagrilir; dosya yazma kendi tek is parcacigindadir.
@@ -41,8 +42,12 @@ final class TestRecorder {
     static final long PERIOD_MS = 3000;
     static final long EVENT_GAP_MS = 2000;
     static final int MAX_FILES = 250;
+    static final int KEEP_RECENT = 60; // dolunca en son bu kadar kare oldugu gibi kalir, eskiler seyreltilir
+    static final int MAX_STRIDE = 64;
+    private volatile int stride = 1;   // seyreltme sayisina gore saklama araligi carpani (1, 2, 4, ...)
 
     private final File dir;
+    private String lastSettings = "";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final int[][] ring = new int[RING][];
     private final String[] ringInfo = new String[RING];
@@ -138,14 +143,15 @@ final class TestRecorder {
             int cur = slot;
             slot = (slot + 1) % RING;
             if (filled < RING) filled++;
-            boolean event = (eventPending || (dup > 0 && lastDup == 0)) && now - lastEvent >= EVENT_GAP_MS;
+            int st = stride; // her seyreltmede 2 kat: yeni kareler de seyrek gelir, kayit basindan sonuna esit yayilir
+            boolean event = (eventPending || (dup > 0 && lastDup == 0)) && now - lastEvent >= EVENT_GAP_MS * st;
             lastDup = dup;
             if (event) {
                 eventPending = false;
                 lastEvent = now;
                 lastPeriodic = now;
                 for (int k = filled - 1; k >= 0; k--) save((cur - k + RING * 2) % RING, 'o'); // eskiden yeniye
-            } else if (now - lastPeriodic >= PERIOD_MS) {
+            } else if (now - lastPeriodic >= PERIOD_MS * st) {
                 lastPeriodic = now;
                 save(cur, 'a');
             }
@@ -220,7 +226,27 @@ final class TestRecorder {
         if (pngs.size() <= MAX_FILES) return;
         File[] arr = pngs.toArray(new File[0]);
         Arrays.sort(arr);
-        for (int i = 0; i < arr.length - MAX_FILES; i++) arr[i].delete();
+        // dolunca en eskiyi silmek yerine eski bolgeyi seyrelt (RecordThin): kaydin basi kaybolmaz
+        List<File> del = RecordThin.toDelete(arr, MAX_FILES, KEEP_RECENT);
+        for (File f : del) f.delete();
+        if (!del.isEmpty() && stride < MAX_STRIDE) stride *= 2;
+    }
+
+    /** Ayar (mod, hiz, yogunluk...) degisince durum.txt'ye saatli bir satir ekler; ayni ayar tekrar yazilmaz. */
+    void settings(String s) {
+        if (dead || s.equals(lastSettings)) return;
+        lastSettings = s;
+        final String line = clockFmt.format(new Date()) + " ayar " + s + "\n";
+        try {
+            io.execute(new Runnable() {
+                @Override
+                public void run() {
+                    append("durum.txt", line);
+                }
+            });
+        } catch (Throwable t) {
+            dead = true;
+        }
     }
 
     /** Klasordeki her seyi tek zip yapip Indirilenler'e yazar (arka is parcacigindan cagir). Sonuc metni doner. */
