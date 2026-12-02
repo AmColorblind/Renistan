@@ -325,7 +325,8 @@ def servis_denemesi(w, h):
     kd = '/sdcard/Android/data/%s/files/kayit' % PKG
     out = E.sh('ls %s' % kd)
     pngs = [x for x in out.split() if x.startswith('k') and x.endswith('.png')]
-    check('U6 test kaydi: kare dosyalari', len(pngs) >= 3, '%d png: %s' % (len(pngs), ' '.join(out.split())[:160]))
+    # Sabit sahnede tarama atlanir (kare kaydi taramadan sonra yapilir) -> yalniz ilk 1-2 kare saklanir; mesele dosyalarin olusmasi
+    check('U6 test kaydi: kare dosyalari', len(pngs) >= 2, '%d png: %s' % (len(pngs), ' '.join(out.split())[:160]))
     check('U6 test kaydi: durum.txt log.txt olcum.csv', all(n in out for n in ('durum.txt', 'log.txt', 'olcum.csv')))
     E.log('  [bilgi] kayit durum: %s' % E.sh('head -c 400 %s/durum.txt' % kd).strip())
     E.log('  [bilgi] kayit log: %s' % E.sh('head -c 500 %s/log.txt' % kd).strip().replace('\n', ' || '))
