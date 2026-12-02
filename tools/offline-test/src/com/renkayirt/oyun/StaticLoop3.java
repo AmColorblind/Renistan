@@ -172,7 +172,7 @@ public class StaticLoop3 {
         PLATE = false;
         String mod = "base";
         int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
-        boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
+        int breathe = 0; boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
         float wx0 = -1, wy0 = -1, wr0 = 0; boolean gateOn = System.getenv("NOGATE") == null, clearOn = System.getenv("NOCLEAR") == null;
         String dump = null; String scene2 = null, erase = null, swap = null, fill = null; int at = -1, shiftDy = 0, fade = 0; long winOpt = -1;
         String framesDir = null, vidDir = null; double srcFps = 30; boolean validOpt = false;
@@ -185,6 +185,8 @@ public class StaticLoop3 {
             else if (a[i].equals("v")) verbose = true;
             else if (a[i].equals("noise")) noise = true;
             else if (a[i].equals("anim")) anim = true;
+            else if (a[i].startsWith("breathe=")) breathe = Integer.parseInt(a[i].substring(8));
+            else if (a[i].startsWith("sticky=")) PhotoDetector.sticky = a[i].endsWith("1");
             else if (a[i].equals("sum")) summary = true;
             else if (a[i].equals("extras")) extrasOpt = true;
             else if (a[i].equals("gate=0")) gateOn = false;
@@ -343,6 +345,14 @@ public class StaticLoop3 {
             }
             if (noise || anim) sc = sc.clone();
             if (noise) { int q = (H - 3) * W + (W - 3); sc[q] = (sc[q] & 0xFFFFFF00) | ((sc[q] + (s & 1) * 3) & 0xFF); }
+            if (breathe > 0) { // tum ekran 0..breathe seviye karariyor ve aciliyor (nefes): sinirdaki renkler siniri asar
+                sc = sc.clone();
+                int dk = (int) Math.round(breathe * (0.5 + 0.5 * Math.sin(2 * Math.PI * s / 24.0)));
+                for (int q = 0; q < sc.length; q++) {
+                    int p = sc[q];
+                    sc[q] = (p & 0xFF000000) | (Math.max(0, ((p >> 16) & 255) - dk) << 16) | (Math.max(0, ((p >> 8) & 255) - dk) << 8) | Math.max(0, (p & 255) - dk);
+                }
+            }
             if (anim) {
                 int bx = 20 + (s * 3) % (W - 60), byy = H - 70;
                 for (int yy = byy; yy < byy + 10; yy++) for (int xx = bx; xx < bx + 10; xx++) {

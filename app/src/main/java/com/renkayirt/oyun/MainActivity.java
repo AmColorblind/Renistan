@@ -360,6 +360,23 @@ public class MainActivity extends Activity {
                 + "T = bir süre bulunamadı (sabit ekranda 0 olmalı; sondaki k138 = simge katmanı 138 piksel kısa). "
                 + "son = en son olan (renk kodu, yer, neden, kaç tarama yoktu).");
 
+        // Sabit etiket (deneme): sinirdaki renkte eski etiketi tut (yalniz Karmasik mod); karsilastirmak icin ac / kapa
+        CheckBox stickyBox = new CheckBox(this);
+        stickyBox.setText("Deneme: sabit etiket (titremeyi azaltır)");
+        stickyBox.setTextColor(0xFFFFFFFF);
+        stickyBox.setChecked(prefs.getBoolean("sabit", true));
+        stickyBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                prefs.edit().putBoolean("sabit", on).apply();
+            }
+        });
+        root.addView(stickyBox);
+        new Info(root, "Sabit etiket ne yapar?",
+                "Yalnız Karmaşık modda. Bir renk iki rengin sınırındaysa (örneğin turuncu ile kahverengi), ekran azıcık değişince etiket "
+                + "bir şuna bir buna dönmesin diye önceki etiket korunur. Titremeyi azaltması beklenir; çok nadiren eski etiket "
+                + "birkaç tarama fazla kalabilir. Karşılaştırmak için açıp kapatın. Ayar anında geçerli olur.");
+
         // Test kaydı: taranan kareyi ve bulunan simgeleri saklar (harici ekran kaydı yakalamamızı durdurduğu için)
         CheckBox recBox = new CheckBox(this);
         recBox.setText("Test kaydı (kareleri sakla)");

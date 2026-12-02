@@ -596,7 +596,8 @@ public class CaptureService extends Service {
     private String recSettings() {
         return "mod=" + prefs.getInt("mod", 0) + " hizk=" + prefs.getInt("hizk", 0)
                 + " yogun=" + prefs.getInt("yogun", PhotoDetector.MID) + " stil=" + prefs.getInt("stil", SymbolPainter.STYLE_CODE)
-                + " boyut=" + prefs.getInt("boyut", 100) + " zemin=" + prefs.getInt("zemin", 0);
+                + " boyut=" + prefs.getInt("boyut", 100) + " zemin=" + prefs.getInt("zemin", 0)
+                + " sabit=" + (prefs.getBoolean("sabit", true) ? 1 : 0);
     }
 
     private String recHeader() {
@@ -693,6 +694,7 @@ public class CaptureService extends Service {
             statFrames++;
             saveMode = prefs.getBoolean("tasarruf", SAVE_DEFAULT);
             boolean photo = prefs.getInt("mod", 0) == 1;
+            PhotoDetector.sticky = prefs.getBoolean("sabit", true); // deneme: sinirdaki renkte eski etiketi tut
             // Basit: hep ayni hiz. Karmasik: Normal ya da Asiri (video gibi hizli degisen ekranlar icin). Ekran degismiyorsa
             // zaten tarama yapilmaz (atlama), bu yuzden hiz yalnizca degisen ekranda isi/pili etkiler.
             boolean extreme = photo && prefs.getInt("hizk", 0) == 1;

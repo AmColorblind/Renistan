@@ -73,6 +73,11 @@ final class PhotoDetector {
     private int nDisc = 0;
     private int badge = 0;
     private int voteRgb = 0;
+    /** "Sabit etiket" (deneme, ayar "sabit"): sinirdaki karenin sinifi, onceki taramadaki sinifin YAKININDA kaliyorsa degismez. */
+    static volatile boolean sticky = true;  // urun varsayilani acik (ayar "sabit"); testlerde sticky=0 ile kapatilir
+    private static final int STICKY_STEP = 8;                // bir renk kanalinda bir onbellek kovasi (5-5-5 bit) = 8 seviye
+    private final byte[] prevG;                              // onceki taramanin ham kare siniflari
+    private boolean prevValid = false;
     private float[][] prevPos = new float[0][];             // onceki taramanin simgeleri {x, y, sinif}
 
     PhotoDetector(int w, int h) {
@@ -98,6 +103,7 @@ final class PhotoDetector {
         rSumG = new int[n];
         rSumB = new int[n];
         cellRgb = new int[n];
+        prevG = new byte[n];
         rSlot = new int[n];
         mergeTo = new int[n];
         Arrays.fill(nameCache, (byte) -1);
@@ -128,7 +134,7 @@ final class PhotoDetector {
     int badge() { return badge; }
 
     /** Onceki taramanin simge yerlerini unutur (mod degisti, ekran kesildi). */
-    void reset() { prevPos = new float[0][]; }
+    void reset() { prevPos = new float[0][]; prevValid = false; }
 
     /** Kose rozetinin yeri (kucuk olcekte): sag ust, durum cubugunun hemen alti. out = {sol, ust, sag, alt}. */
     static void badgeRect(int w, int h, float[] out) {
@@ -192,6 +198,20 @@ final class PhotoDetector {
         if (hue < 250f) return v < 0.55f ? Detector.NAVY : (s < 0.5f ? Detector.PERI : Detector.BLUE);
         if (hue < 283f) return v < 0.55f ? Detector.DKPURPLE : (s < 0.45f ? Detector.LAVENDER : Detector.PURPLE);
         return v < 0.55f ? Detector.DKMAGENTA : (s < 0.45f ? Detector.MAUVE : Detector.MAGENTA);
+    }
+
+    /**
+     * rgb rengi k sinifinin zaten yakininda mi: eksen komsularindan biri (bir kanalda +-8 seviye) k adini aliyorsa evet.
+     * Sinirdaki renk iki taramada iki sinifa dusup etiketi yanip sondurmesin diye kullanilir; yalnizca onceki siniftan
+     * 8 seviyeden uzak olmayan renkler eski sinifta tutulur.
+     */
+    private boolean nearClass(int rgb, int k) {
+        int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+        for (int s = -STICKY_STEP; s <= STICKY_STEP; s += 2 * STICKY_STEP) {
+            int rr = Math.max(0, Math.min(255, r + s)), gg = Math.max(0, Math.min(255, g + s)), bb = Math.max(0, Math.min(255, b + s));
+            if (name((rr << 16) | (g << 8) | b) == k || name((r << 16) | (gg << 8) | b) == k || name((r << 16) | (g << 8) | bb) == k) return true;
+        }
+        return false;
     }
 
     /** Karenin 4 noktasinin cogunlugu (esitlikte ilk gorulen). Kazanan sinifin ilk ornek rengi voteRgb'ye yazilir. */
@@ -361,6 +381,7 @@ final class PhotoDetector {
         prevPos = new float[0][];
         badgeRect(w, h, rect);
         final int total = gw * gh;
+        final boolean st = sticky && prevValid;
 
         // 1) her karenin rengi (rozetin ve yuzen dugmenin altindaki kareler okunmaz)
         for (int j = 0; j < gh; j++) {
@@ -369,13 +390,20 @@ final class PhotoDetector {
                 int idx = j * gw + i;
                 if (masked(i * CELL + CELL / 2f, top + CELL / 2f)) {
                     g[idx] = 0;
+                    prevG[idx] = 0;
                     cellRgb[idx] = 0;
                 } else {
-                    g[idx] = (byte) vote(px, i * CELL, top);
+                    int cv = vote(px, i * CELL, top);
+                    int pv = prevG[idx];
+                    if (st && pv != 0 && cv != pv && nearClass(voteRgb, pv)) cv = pv; // sinirda: onceki etiket kalsin
+                    g[idx] = (byte) cv;
+                    prevG[idx] = (byte) cv;
                     cellRgb[idx] = voteRgb;
                 }
             }
         }
+
+        prevValid = true;
 
         // 2) kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
         for (int di = 0; di < nDisc; di++) {
