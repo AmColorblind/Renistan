@@ -8,7 +8,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
@@ -209,17 +208,13 @@ public class MainActivity extends Activity {
                     return;
                 }
                 MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-                Intent capture;
-                if (Build.VERSION.SDK_INT >= 34) {
-                    // Android 14+: yalnizca varsayilan ekran yakalansin; "tek uygulama" secimi beklenmez (telefonda dogrulanmadi)
-                    capture = m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay());
-                } else {
-                    capture = m.createScreenCaptureIntent();
-                }
+                // Android 14+ izin penceresi "Tüm ekran" ve "Tek bir uygulama" seçeneklerini birlikte sunar; ikisi de açık
+                // (kullanıcı seçsin). Tek uygulamada takılma / donma / etiket kayması olabilir: ayar ekranındaki nota bak.
+                Intent capture = m.createScreenCaptureIntent();
                 startActivityForResult(capture, REQ_CAPTURE);
             }
         });
-        note(root, "Ekran yalnız telefonda işlenir, kaydedilmez (Test kaydı hariç). Tek uygulama seçme: takılır, donar.");
+        note(root, "Ekran yalnız telefonda işlenir, kaydedilmez (Test kaydı hariç). Tek uygulama da seçilebilir: takılma, donma, etiket kayması olabilir.");
         button(root, "Durdur", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
