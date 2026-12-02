@@ -152,6 +152,17 @@ public class MainActivity extends Activity {
             + "Ekranın 2/3'ünden fazlasını tek renk kaplarsa o renk sağ üst köşedeki kutuda gösterilir. "
             + "Çok hızlı kayan görüntüde simgeler geç gelebilir ya da bir süre eski yerde kalabilir.";
 
+    /** Kisa, tek parca gri not (acilir kapanir degil). */
+    private TextView note(LinearLayout parent, String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(13);
+        t.setTextColor(0xFFB0B0B0);
+        t.setPadding(0, dp(2), 0, dp(8));
+        parent.addView(t);
+        return t;
+    }
+
     private Button button(LinearLayout parent, String s, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s);
@@ -208,6 +219,7 @@ public class MainActivity extends Activity {
                 startActivityForResult(capture, REQ_CAPTURE);
             }
         });
+        note(root, "Ekran yalnız telefonda işlenir, kaydedilmez (Test kaydı hariç). Tek uygulama seçme: takılır, donar.");
         button(root, "Durdur", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -217,6 +229,7 @@ public class MainActivity extends Activity {
         });
 
         label(root, "Simge stili", 18, true);
+        note(root, "Simge listesi en altta.");
         RadioGroup styles = new RadioGroup(this);
         // Sekil ve harf stilleri kaldirildi (1 Aralik 2026): kayitli deger 2 = sayi, 3 = 3 harf; eski 0 / 1 -> 3 harf
         String[] styleNames = {"3 harf (renk kısaltması)", "Sayılar"};

@@ -36,6 +36,17 @@ public class RepColourCheck {
             if (c0 != k) bad.append(" [sRGB ").append(SymbolPainter.CODES[k]).append("->").append(c0 == 0 ? "-" : SymbolPainter.CODES[c0]).append("]");
             if (c1 != k) bad.append(" [P3 ").append(SymbolPainter.CODES[k]).append("->").append(c1 == 0 ? "-" : SymbolPainter.CODES[c1]).append("]");
         }
-        System.out.println(bad.length() == 0 ? "renk-tutarlilik: GECTI (30 renk, sRGB ve P3)" : "renk-tutarlilik: KALDI" + bad);
+        // Kahve ailesi kararliligi: kahvenin gercek aralikta (hue 10-18, doygunluk 0.60-0.72, parlaklik 0.70-0.86) her renk KAH kalmali;
+        // aksi halde ayni renkteki karolar bir KAH bir baska etiket alir (2 Aralik telefon kaydi: terrakota karolar KAH/TUR).
+        int brownBad = 0, brownN = 0;
+        for (int h = 10; h <= 18; h += 2)
+            for (int s = 60; s <= 72; s += 3)
+                for (int v = 70; v <= 86; v += 2) {
+                    int rgb = java.awt.Color.HSBtoRGB(h / 360f, s / 100f, v / 100f) & 0xFFFFFF;
+                    brownN++;
+                    if (PhotoDetector.classOf(rgb) != Detector.BROWN) brownBad++;
+                }
+        if (brownBad > 0) bad.append(" [kahve ailesi ").append(brownBad).append('/').append(brownN).append(" KAH degil]");
+        System.out.println(bad.length() == 0 ? "renk-tutarlilik: GECTI (30 renk, sRGB ve P3; kahve ailesi kararli)" : "renk-tutarlilik: KALDI" + bad);
     }
 }
