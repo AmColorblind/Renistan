@@ -162,6 +162,37 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** DENEY uygulamasi: servis aciksa 3 dakikalik deneyi baslatir, kapaliysa erisilebilirlik ayarlarini acar.
+     *  Servis sinifi yalniz deney uygulamasinda var (ana uygulamada derlenmez), bu yuzden yansima ile cagrilir. */
+    private void startProbe() {
+        if (Build.VERSION.SDK_INT < 34) {
+            Toast.makeText(this, "Bu deney Android 14 ve üstü ister (bu telefon: Android " + Build.VERSION.RELEASE + ")",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean started = false;
+        try {
+            Object r = Class.forName("com.renkayirt.oyun.AccessProbeService").getMethod("restart").invoke(null);
+            started = Boolean.TRUE.equals(r);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Deney servisi bu uygulamada yok.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (started) {
+            Toast.makeText(this, "Deney başladı (3 dk). Galeri / oyun / Reels'e geç, sol üstteki önizlemeye bak.",
+                    Toast.LENGTH_LONG).show();
+            moveTaskToBack(true);
+            return;
+        }
+        Toast.makeText(this, "Önce listeden RenkAyırt Deney'i aç, sonra buraya dönüp düğmeye tekrar bas.",
+                Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (Exception e) {
+            Toast.makeText(this, "Ayarlar açılamadı. Elle aç: Ayarlar → Erişilebilirlik", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private Button button(LinearLayout parent, String s, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s);
@@ -442,6 +473,27 @@ public class MainActivity extends Activity {
         TextView verInfo = label(root, "Sürüm: " + versionText(), 13, false);
         verInfo.setTextColor(0xFFB0B0B0);
         note(root, "© 2026 AmColorblind · GPL-3.0 (ücretsiz, açık kaynak)");
+
+        // Yalniz ayri DENEY uygulamasinda (com.renkayirt.oyun.deney, tools/deney/hazirla.py): erisilebilirlik ile temiz ekran goruntusu
+        if (getPackageName().endsWith(".deney")) {
+            label(root, "Deney: temiz ekran görüntüsü (Android 14 ve üstü)", 18, true);
+            TextView probeInfo = label(root, "Erişilebilirlik servisi, simgelerimizi görmeden uygulamanın kendi "
+                    + "penceresinin görüntüsünü alabiliyor mu diye dener. Sol üstte küçük bir önizleme çıkar "
+                    + "(dokunursan kapanır), 3 dakika sonra kendi durur. Önizlemede simge yoksa yöntem işe yarıyor "
+                    + "demektir. Hiçbir şey kaydedilmez ya da gönderilmez.\n\n"
+                    + "Adımlar: 1) Düğmeye bas, açılan listeden RenkAyırt Deney'i aç. "
+                    + "2) \"Kısıtlı ayar\" çıkarsa: Ayarlar → Uygulamalar → RenkAyırt Deney → sağ üst ⋮ → "
+                    + "Kısıtlı ayara izin ver (yol telefona göre değişebilir), sonra tekrar aç. "
+                    + "3) Buraya dönüp simgeleri başlat, düğmeye tekrar bas, sonra galeri / oyun / Reels'e geç. "
+                    + "İş bitince servisi kapat.", 13, false);
+            probeInfo.setTextColor(0xFFB0B0B0);
+            button(root, "Deneyi başlat (erişilebilirlik)", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    startProbe();
+                }
+            });
+        }
 
         label(root, "Simge listesi", 18, true);
         new Info(root, "Siyah ve Gri sadece Karmaşık modunda.",

@@ -29,3 +29,17 @@ jobs:
         with:
           name: RenkAyirt-APK
           path: app/build/outputs/apk/debug/*.apk
+
+      # Ayri DENEY uygulamasi (erisilebilirlik ile temiz ekran goruntusu): deponun kopyasinda, ana APK'ya dokunmadan.
+      - name: Deney APK derle (ayri uygulama, com.renkayirt.oyun.deney)
+        run: |
+          mkdir -p /tmp/deney
+          git archive HEAD | tar -x -C /tmp/deney
+          cd /tmp/deney
+          python3 tools/deney/hazirla.py
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RenkAyirt-Deney-APK
+          path: /tmp/deney/app/build/outputs/apk/debug/*.apk
