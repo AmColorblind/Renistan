@@ -600,7 +600,8 @@ public class CaptureService extends Service {
                 + " boyut=" + prefs.getInt("boyut", 100) + " zemin=" + prefs.getInt("zemin", 0)
                 + " sabit=" + (prefs.getBoolean("sabit", true) ? 1 : 0)
                 + " tasarruf=" + (prefs.getBoolean("tasarruf", SAVE_DEFAULT) ? 1 : 0)
-                + " olcum=" + (prefs.getBoolean("olcum", false) ? 1 : 0);
+                + " olcum=" + (prefs.getBoolean("olcum", false) ? 1 : 0)
+                + " avci=" + prefs.getInt("avci", -1);
     }
 
     private String recHeader() {
@@ -876,6 +877,13 @@ public class CaptureService extends Service {
             if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;
             // taramadan taramaya titremeyi yumusat; fotograf modunda nesnesi kayan etiket hemen yeni yere tasinir
             List<Detector.Item> items = photo ? stabilizer.update(raw, true) : stabilizer.update(raw);
+            // Renk avcisi: yalniz secilen renk ailesine simge konur (izler ve algilama etkilenmez, yalniz gosterim)
+            int hunt = prefs.getInt("avci", -1);
+            if (hunt >= 0 && hunt < ColorGroups.MEMBERS.length && !items.isEmpty()) {
+                List<Detector.Item> keep = new java.util.ArrayList<Detector.Item>(items.size());
+                for (Detector.Item it : items) if (ColorGroups.inFamily(it.cls, hunt)) keep.add(it);
+                items = keep;
+            }
             statDetNs += System.nanoTime() - td0;
             statScans++;
             clock.endScan(all, now);

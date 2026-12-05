@@ -39,6 +39,13 @@ final class ColorGroups {
         return out;
     }
 
+    /** Renk numarasi (1..30) bu ailede mi? Aile numarasi gecersizse true (filtre yok). */
+    static boolean inFamily(int cls, int family) {
+        if (family < 0 || family >= MEMBERS.length) return true;
+        for (int k : MEMBERS[family]) if (k == cls) return true;
+        return false;
+    }
+
     /** Baslik satirinin (negatif deger) yazisi. */
     static String title(int row) {
         return TITLES[-1 - row];

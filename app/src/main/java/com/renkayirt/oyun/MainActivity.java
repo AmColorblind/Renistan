@@ -17,6 +17,8 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.view.View;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
@@ -25,6 +27,7 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -308,6 +311,32 @@ public class MainActivity extends Activity {
                 "Çerçeve: koyu renklerde çok net. Sarı plaka: sarı zemine siyah yazı; "
                 + "açık ya da koyu her renkte net okunur (sarı, renk körlerinin de iyi seçtiği bir renktir). "
                 + "En alttaki simge listesinde ikisini de görebilirsin.");
+
+        // Renk avcisi: yalniz bir renk ailesine simge koy (ekran sadelesir; "kirmizilar nerede?")
+        label(root, "Renk avcısı", 18, true);
+        Spinner huntPick = new Spinner(this);
+        String[] huntOpts = new String[ColorGroups.TITLES.length + 1];
+        huntOpts[0] = "Kapalı (tüm renkler)";
+        for (int i = 0; i < ColorGroups.TITLES.length; i++) huntOpts[i + 1] = "Sadece " + ColorGroups.TITLES[i];
+        ArrayAdapter<String> huntAd = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, huntOpts);
+        huntAd.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        huntPick.setAdapter(huntAd);
+        int huntCur = prefs.getInt("avci", -1);
+        huntPick.setSelection(huntCur >= 0 && huntCur < ColorGroups.TITLES.length ? huntCur + 1 : 0);
+        huntPick.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View v, int pos, long id) {
+                prefs.edit().putInt("avci", pos - 1).apply();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        root.addView(huntPick);
+        new Info(root, "Bir aile seçersen yalnız o renklere simge konur.",
+                "Örneğin \"Sadece Kırmızılar\": yalnız Gül, Somon ve Kırmızı alanlara simge konur, diğer renkler boş kalır. "
+                + "Ekran sadeleşir, \"kırmızılar nerede?\" sorusu tek bakışta cevaplanır, telefon da daha az çizer. "
+                + "Ailelerin üyeleri en alttaki simge listesinde yazar. Ayar anında geçerli olur.");
 
         // Mod: Basit (net, düz renkler) ya da Karmaşık (iç içe renkler, video). Yoğunluk ve hız yalnız Karmaşık'ta görünür;
         // Basit'in hızı sabittir (CaptureService.GAP_BASE_MS).
