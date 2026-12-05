@@ -87,6 +87,12 @@ final class TestRecorder {
         eventPending = true;
     }
 
+    /** Bu taramanin nedenleri (nf=degisen piksel, S=sahne degisti, q=sakin tarama, pt=onay bekleme hakki, ch=liste degisti...); log satirinin sonuna yazilir. */
+    private volatile String scanInfo = "";
+    void scanInfo(String s) {
+        scanInfo = s;
+    }
+
     /** Bu karenin tamamini (ust satirlar dahil) kendi tamponuna kopyalar; ayni karenin taramasindan sonra commit cagrilir. */
     void grab(IntBuffer ib, int rowInts, int cw, int ch, int[] rowBuf) {
         if (dead) return;
@@ -139,7 +145,7 @@ final class TestRecorder {
             }
             StringBuilder hs = new StringBuilder();
             for (int i = 0; i < hud.length; i++) hs.append(i > 0 ? "|" : "").append(hud[i]);
-            ringInfo[slot] = clockFmt.format(new Date()) + " cift=" + dup + " hud=" + hs + " ogeler=" + sb;
+            ringInfo[slot] = clockFmt.format(new Date()) + " cift=" + dup + " hud=" + hs + " ogeler=" + sb + " bilgi=" + scanInfo;
             int cur = slot;
             slot = (slot + 1) % RING;
             if (filled < RING) filled++;

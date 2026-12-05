@@ -18,6 +18,8 @@ final class OverlayView extends View {
     private volatile float sizeF = 1f;
     private volatile int badge = 0; // Fotograf modu: ekranin cogunu kaplayan rengin sinifi (0 = yok)
     private volatile boolean plate = false; // sari plakali cizim (ayarlarda "Simge zemini")
+    private volatile boolean measure = false; // "Olcumu goster": her etikete olctugu alanin cercevesi + olculen rengin kutusu
+    private volatile int[] measureRgb = null;  // items ile ayni sirada, 0 = olculemedi
     private volatile int scrW = 0; // gercek ekran boyutu (piksel): yakalamanin kapsadigi alan; 0 = bilinmiyor
     private volatile int scrH = 0;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -40,6 +42,12 @@ final class OverlayView extends View {
 
     void update(List<Detector.Item> list, int cw, int ch, int st, float sf, int badgeCls) {
         update(list, cw, ch, st, sf, badgeCls, plate);
+    }
+
+    /** Olcum gorunumunu ac / kapat; rgb = her ogenin cevresinden olculen renk (items ile ayni sira), update'ten ONCE cagrilir. */
+    void setMeasure(boolean on, int[] rgb) {
+        measure = on;
+        measureRgb = rgb;
     }
 
     void update(List<Detector.Item> list, int cw, int ch, int st, float sf, int badgeCls, boolean plateOn) {
@@ -74,6 +82,35 @@ final class OverlayView extends View {
             float r = Detector.symbolRadius(it, sizeF) * sx;
             if (r < 6f) continue;
             SymbolPainter.draw(canvas, it.cls, style, it.x * sx - ox, it.y * sy - oy, r, paint, pl);
+        }
+        int[] mr = measureRgb;
+        if (measure && mr != null) {
+            // Olcum gorunumu (hata ayiklama): etiketin olctugu alan (kutu) ve olculen renk (kose kutusu). Bu cizim de yakalanir;
+            // yalniz bakmak icindir, uzun sure acik birakilmaz.
+            float d = getResources().getDisplayMetrics().density;
+            for (int i = 0; i < list.size() && i < mr.length; i++) {
+                Detector.Item it = list.get(i);
+                float l = (it.x - it.w / 2f) * sx - ox, t = (it.y - it.h / 2f) * sy - oy;
+                float rr = (it.x + it.w / 2f) * sx - ox, bt = (it.y + it.h / 2f) * sy - oy;
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(3f * d);
+                paint.setColor(0xFF000000);
+                canvas.drawRect(l, t, rr, bt, paint);
+                paint.setStrokeWidth(1.2f * d);
+                paint.setColor(0xFFFFFFFF);
+                canvas.drawRect(l, t, rr, bt, paint);
+                if (mr[i] != 0) {
+                    float sw = 13f * d;
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(0xFF000000 | mr[i]);
+                    canvas.drawRect(l, t, l + sw, t + sw, paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(1.5f * d);
+                    paint.setColor(0xFF000000);
+                    canvas.drawRect(l, t, l + sw, t + sw, paint);
+                }
+            }
+            paint.setStyle(Paint.Style.FILL);
         }
         int b = badge;
         if (b > 0) {

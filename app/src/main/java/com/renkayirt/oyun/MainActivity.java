@@ -377,6 +377,24 @@ public class MainActivity extends Activity {
                 + "bir şuna bir buna dönmesin diye önceki etiket korunur. Titremeyi azaltması beklenir; çok nadiren eski etiket "
                 + "birkaç tarama fazla kalabilir. Karşılaştırmak için açıp kapatın. Ayar anında geçerli olur.");
 
+        // Olcumu goster (hata ayiklama): her etiketin olctugu alan + olculen renk
+        CheckBox measureBox = new CheckBox(this);
+        measureBox.setText("Deneme: ölçümü göster (çerçeve + renk kutusu)");
+        measureBox.setTextColor(0xFFFFFFFF);
+        measureBox.setChecked(prefs.getBoolean("olcum", false));
+        measureBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                prefs.edit().putBoolean("olcum", on).apply();
+            }
+        });
+        root.addView(measureBox);
+        new Info(root, "Ölçümü göster ne yapar?",
+                "Her etiketin üstüne ince bir çerçeve (etiketin ölçtüğü alan; büyük alanlarda çerçeve en fazla 55 birim olabilir) ve "
+                + "çerçevenin köşesine küçük bir renk kutusu çizer. Kutu, etiketin hemen dışındaki ekran renginin ölçümüdür: "
+                + "etiket SAR diyor ama kutu mavi ise etiket yanlış yeri ölçüyor demektir. Bu çizimler de ekrana girdiği için "
+                + "ölçüme biraz karışabilir; yalnızca bakmak içindir, kullanmadan kapatın. Ayar anında geçerli olur.");
+
         // Test kaydı: taranan kareyi ve bulunan simgeleri saklar (harici ekran kaydı yakalamamızı durdurduğu için)
         CheckBox recBox = new CheckBox(this);
         recBox.setText("Test kaydı (kareleri sakla)");

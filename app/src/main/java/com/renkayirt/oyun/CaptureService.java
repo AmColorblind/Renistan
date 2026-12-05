@@ -73,6 +73,7 @@ public class CaptureService extends Service {
     private boolean lastPhoto;           // onceki taramanin modu (mod degisince eski simgeler silinir)
     private int pendTries;               // ekran sabitken onay bekleyen simgeler icin yapilan ek tarama sayisi
     private int lastBadge;
+    private boolean lastMeasure;        // onceki taramada olcum gorunumu acik miydi
     private boolean lastPlate;           // onceki taramadaki simge zemini (cerceve / plaka)
     private SharedPreferences prefs;
     private int capW;
@@ -597,13 +598,18 @@ public class CaptureService extends Service {
         return "mod=" + prefs.getInt("mod", 0) + " hizk=" + prefs.getInt("hizk", 0)
                 + " yogun=" + prefs.getInt("yogun", PhotoDetector.MID) + " stil=" + prefs.getInt("stil", SymbolPainter.STYLE_CODE)
                 + " boyut=" + prefs.getInt("boyut", 100) + " zemin=" + prefs.getInt("zemin", 0)
-                + " sabit=" + (prefs.getBoolean("sabit", true) ? 1 : 0);
+                + " sabit=" + (prefs.getBoolean("sabit", true) ? 1 : 0)
+                + " tasarruf=" + (prefs.getBoolean("tasarruf", SAVE_DEFAULT) ? 1 : 0)
+                + " olcum=" + (prefs.getBoolean("olcum", false) ? 1 : 0);
     }
 
     private String recHeader() {
         StringBuilder b = new StringBuilder();
         try {
+            String ver = "?";
+            try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
             b.append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" sdk=").append(Build.VERSION.SDK_INT)
+                    .append(" surum=").append(ver)
                     .append(" yakalama=").append(capW).append('x').append(capH).append(" ekran=").append(realW).append('x').append(realH)
                     .append(" yogunluk=").append(getResources().getDisplayMetrics().density)
                     .append(" genisRenk=").append(getResources().getConfiguration().isScreenWideColorGamut())
@@ -659,6 +665,29 @@ public class CaptureService extends Service {
             if (p.cls != q.cls || Math.abs(p.x - q.x) > 1f || Math.abs(p.y - q.y) > 1f) return false;
         }
         return true;
+    }
+
+    /** Her ogenin simgesinin hemen DISINDAKI halkadan (kendi plakamizin disi) medyan renk: "etiket neyi olcuyor" gorunumu icin. */
+    private int[] ringColours(List<Detector.Item> items, int[] px, float sf, int firstRow) {
+        int[] out = new int[items.size()];
+        int[] rr = new int[8], gg = new int[8], bb = new int[8];
+        for (int i = 0; i < out.length; i++) {
+            Detector.Item it = items.get(i);
+            float rad = Detector.symbolRadius(it, sf) * 1.6f + 2f;
+            int n = 0;
+            for (int a = 0; a < 8; a++) {
+                double ang = a * Math.PI / 4.0;
+                int x = Math.round(it.x + (float) Math.cos(ang) * rad), y = Math.round(it.y + (float) Math.sin(ang) * rad);
+                if (x < 0 || x >= capW || y < firstRow || y >= capH) continue;
+                int c = px[y * capW + x];
+                rr[n] = (c >> 16) & 255; gg[n] = (c >> 8) & 255; bb[n] = c & 255;
+                n++;
+            }
+            if (n == 0) continue;
+            java.util.Arrays.sort(rr, 0, n); java.util.Arrays.sort(gg, 0, n); java.util.Arrays.sort(bb, 0, n);
+            out[i] = (rr[n / 2] << 16) | (gg[n / 2] << 8) | bb[n / 2];
+        }
+        return out;
     }
 
     /** Tum simgeleri, izleri ve ekran degisim saatini sil (bg thread). */
@@ -873,9 +902,11 @@ public class CaptureService extends Service {
             }
             discsB = discsA;
             discsA = nd;
-            boolean lookChanged = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate;
+            boolean measureOn = prefs.getBoolean("olcum", false);
+            boolean lookChanged = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate || measureOn != lastMeasure;
             boolean changed = lookChanged || !sameItems(items, lastItems);
             if (symbolsOn && changed) {
+                overlay.setMeasure(measureOn, measureOn ? ringColours(items, pixels, sf, firstRow) : null);
                 overlay.update(items, capW, capH, style, sf, bdg, plate);
                 drawnPacked = ChangeClock.pack(items, sf);
                 settled = false;
@@ -888,10 +919,16 @@ public class CaptureService extends Service {
             if (changed) pendTries = 0; // simgeler degisti: yeni durum icin ek tarama hakki yenilenir
             lastBadge = bdg;
             lastPlate = plate;
+            lastMeasure = measureOn;
             lastStyle = style;
             lastSf = sf;
             lastItems = items;
-            if (recGrab) rec.commit(items, statLines, now);
+            if (recGrab) {
+                rec.scanInfo("nf=" + nflag + " S=" + (sceneChanged ? 1 : 0) + " q=" + quietScans + " pt=" + pendTries
+                        + " bek=" + (stabilizer.hasPending() ? 1 : 0) + " ch=" + (changed ? 1 : 0) + " oturma=" + (settleDue ? 1 : 0)
+                        + " ham=" + raw.size() + " acik=" + (gateOpen ? 1 : 0));
+                rec.commit(items, statLines, now);
+            }
             lastCostMs = SystemClock.uptimeMillis() - t0;
         } catch (Exception e) {
             // tek kare hatasi onemsiz, sonraki kare denenir
