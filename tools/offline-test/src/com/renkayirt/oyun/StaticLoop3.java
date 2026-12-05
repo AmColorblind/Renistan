@@ -187,6 +187,10 @@ public class StaticLoop3 {
             else if (a[i].equals("anim")) anim = true;
             else if (a[i].startsWith("breathe=")) breathe = Integer.parseInt(a[i].substring(8));
             else if (a[i].startsWith("sticky=")) PhotoDetector.sticky = a[i].endsWith("1");
+            else if (a[i].startsWith("sd=")) PhotoDetector.stickyDist = Integer.parseInt(a[i].substring(3));
+            else if (a[i].startsWith("sm=")) PhotoDetector.stickyMax = Integer.parseInt(a[i].substring(3));
+            else if (a[i].startsWith("mv=")) PhotoDetector.stickyMove = Integer.parseInt(a[i].substring(3));
+            else if (a[i].startsWith("bg=")) PhotoDetector.stickyBigPct = Integer.parseInt(a[i].substring(3));
             else if (a[i].equals("sum")) summary = true;
             else if (a[i].equals("extras")) extrasOpt = true;
             else if (a[i].equals("gate=0")) gateOn = false;
@@ -436,6 +440,7 @@ public class StaticLoop3 {
             if (photo) {
                 pd.setSymbolDiscs(all, all.length / DISC);
                 pd.setIgnoreRect(bx0, by0, bx1, by1);
+                pd.setHold(sceneChanged);
                 raw = pd.detect(frame, dens);
             } else {
                 det.setSymbolDiscs(all, all.length / DISC);

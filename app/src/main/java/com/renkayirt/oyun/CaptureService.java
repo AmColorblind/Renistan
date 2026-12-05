@@ -837,6 +837,7 @@ public class CaptureService extends Service {
             if (photo) {
                 photoDetector.setSymbolDiscs(all, all.length / Detector.DISC);
                 photoDetector.setIgnoreRect(bx0, by0, bx1, by1); // kendi yuzen dugmemiz (koyu) siyah diye etiketlenmesin
+                photoDetector.setHold(sceneChanged);
                 raw = photoDetector.detect(pixels, prefs.getInt("yogun", PhotoDetector.MID));
                 bdg = photoDetector.badge();
             } else {
