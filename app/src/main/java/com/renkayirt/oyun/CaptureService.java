@@ -573,9 +573,42 @@ public class CaptureService extends Service {
     }
 
     void openSettings() {
+        Handler h = bg;
+        if (h != null && symbolsOn) {
+            // once son taramanin dondurulmus kopyasi (olcum goruntusu), sonra ayar ekrani; ayni is parcaciginda (tarama ile yarismaz)
+            h.post(new Runnable() {
+                @Override
+                public void run() {
+                    takeSnapshot();
+                    startSettings();
+                }
+            });
+        } else {
+            startSettings();
+        }
+    }
+
+    private void startSettings() {
         Intent i = new Intent(this, MainActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
+    }
+
+    /** Olcum goruntusu: son yakalanan kare + alan haritasi + gosterilen etiketler (bg is parcacigi). */
+    private void takeSnapshot() {
+        try {
+            int[] p = pixels;
+            if (p == null || capW <= 0 || capH <= 0) return;
+            boolean photo = prefs.getInt("mod", 0) == 1;
+            int[] geo = new int[4];
+            int[] lab = photo && photoDetector != null ? photoDetector.regionMap(geo) : null;
+            Snapshot.last = new Snapshot(capW, capH, p.clone(), photo, geo, lab,
+                    new java.util.ArrayList<Detector.Item>(lastItems),
+                    SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE)), prefs.getInt("zemin", 0) == 1,
+                    Detector.clampSize(prefs.getInt("boyut", 100)) / 100f, System.currentTimeMillis());
+        } catch (Throwable t) {
+            // olcum goruntusu yalniz yardimci; hata taramayi durdurmasin
+        }
     }
 
     /** Pil sicakligini olcum yazisi icin metne cevirir, ornegin " 41.2°". Okunamazsa bos metin dondurur. */
@@ -666,29 +699,6 @@ public class CaptureService extends Service {
             if (p.cls != q.cls || Math.abs(p.x - q.x) > 1f || Math.abs(p.y - q.y) > 1f) return false;
         }
         return true;
-    }
-
-    /** Her ogenin simgesinin hemen DISINDAKI halkadan (kendi plakamizin disi) medyan renk: "etiket neyi olcuyor" gorunumu icin. */
-    private int[] ringColours(List<Detector.Item> items, int[] px, float sf, int firstRow) {
-        int[] out = new int[items.size()];
-        int[] rr = new int[8], gg = new int[8], bb = new int[8];
-        for (int i = 0; i < out.length; i++) {
-            Detector.Item it = items.get(i);
-            float rad = Detector.symbolRadius(it, sf) * 1.6f + 2f;
-            int n = 0;
-            for (int a = 0; a < 8; a++) {
-                double ang = a * Math.PI / 4.0;
-                int x = Math.round(it.x + (float) Math.cos(ang) * rad), y = Math.round(it.y + (float) Math.sin(ang) * rad);
-                if (x < 0 || x >= capW || y < firstRow || y >= capH) continue;
-                int c = px[y * capW + x];
-                rr[n] = (c >> 16) & 255; gg[n] = (c >> 8) & 255; bb[n] = c & 255;
-                n++;
-            }
-            if (n == 0) continue;
-            java.util.Arrays.sort(rr, 0, n); java.util.Arrays.sort(gg, 0, n); java.util.Arrays.sort(bb, 0, n);
-            out[i] = (rr[n / 2] << 16) | (gg[n / 2] << 8) | bb[n / 2];
-        }
-        return out;
     }
 
     /** Tum simgeleri, izleri ve ekran degisim saatini sil (bg thread). */
@@ -913,11 +923,11 @@ public class CaptureService extends Service {
             }
             discsB = discsA;
             discsA = nd;
-            boolean measureOn = prefs.getBoolean("olcum", false);
+            boolean measureOn = false;
             boolean lookChanged = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate || measureOn != lastMeasure;
             boolean changed = lookChanged || !sameItems(items, lastItems);
             if (symbolsOn && changed) {
-                overlay.setMeasure(measureOn, measureOn ? ringColours(items, pixels, sf, firstRow) : null);
+                overlay.setMeasure(false, null); // canli olcum cizimi kaldirildi (kendi cizimini olcuyordu); yerine Snapshot
                 overlay.update(items, capW, capH, style, sf, bdg, plate);
                 drawnPacked = ChangeClock.pack(items, sf);
                 settled = false;

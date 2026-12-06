@@ -196,6 +196,52 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Olcum goruntusunu tam ekran gosterir: her etiketin olctugu alanin siniri sari cizgiyle. Dokununca kapanir. */
+    private void showSnapshot(Snapshot snap) {
+        final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xFF000000);
+        box.setPadding(dp(8), dp(8), dp(8), dp(8));
+        TextView head = new TextView(this);
+        head.setTextColor(0xFFFFFFFF);
+        head.setTextSize(13);
+        head.setText(snap.photo
+                ? "Uygulamanın gördüğü ekran (" + snap.items.size() + " etiket). Sarı çizgi: etiketin ölçtüğü alanın sınırı; "
+                        + "ince beyaz: etiket konmayan küçük alanlar. Bir etikete dokun: yalnız onun alanı beyaz boyanır. "
+                        + "Tekrar dokun: hepsi."
+                : "Uygulamanın gördüğü ekran (" + snap.items.size() + " etiket). Sarı kutu: etiketin ölçtüğü nesne. "
+                        + "Bir etikete dokun: yalnız o. Tekrar dokun: hepsi.");
+        box.addView(head);
+        final SnapshotView sv = new SnapshotView(this, snap);
+        box.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button save = new Button(this);
+        save.setText("İndirilenler'e kaydet");
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String n = sv.savePng();
+                Toast.makeText(MainActivity.this, n != null ? "Kaydedildi: İndirilenler/" + n : "Kaydedilemedi (Android 10 ve üstü gerekir)",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        Button close = new Button(this);
+        close.setText("Kapat");
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        row.addView(save, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(close, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(row);
+        d.setContentView(box);
+        d.show();
+    }
+
     private Button button(LinearLayout parent, String s, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s);
@@ -227,6 +273,22 @@ public class MainActivity extends Activity {
         intro.view.setTextColor(0xFFFFFFFF);
 
         status = label(root, "", 16, true);
+
+        // Olcum goruntusu: yuzen dugmeye uzun basildigi andaki ekranin dondurulmus olcumu
+        final Snapshot snap = Snapshot.last;
+        if (snap != null && System.currentTimeMillis() - snap.time < 10 * 60 * 1000L) {
+            String hm = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(new java.util.Date(snap.time));
+            button(root, "Az önceki ekranın ölçümünü göster (" + hm + ")", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showSnapshot(snap);
+                }
+            });
+        } else {
+            TextView sHint = label(root, "Ölçüm görüntüsü: bir ekrandayken yüzen düğmeye uzun bas; bu ekran açılır ve "
+                    + "en üstte \"ölçümü göster\" düğmesi çıkar.", 13, false);
+            sHint.setTextColor(0xFFB0B0B0);
+        }
 
         button(root, "1. Diğer uygulamaların üstünde gösterme iznini ver", new View.OnClickListener() {
             @Override
@@ -436,24 +498,6 @@ public class MainActivity extends Activity {
                 "Yalnız Karmaşık modda. Bir renk iki rengin sınırındaysa (örneğin turuncu ile kahverengi), ekran azıcık değişince etiket "
                 + "bir şuna bir buna dönmesin diye önceki etiket korunur. Titremeyi azaltması beklenir; çok nadiren eski etiket "
                 + "birkaç tarama fazla kalabilir. Karşılaştırmak için açıp kapatın. Ayar anında geçerli olur.");
-
-        // Olcumu goster (hata ayiklama): her etiketin olctugu alan + olculen renk
-        CheckBox measureBox = new CheckBox(this);
-        measureBox.setText("Deneme: ölçümü göster (çerçeve + renk kutusu)");
-        measureBox.setTextColor(0xFFFFFFFF);
-        measureBox.setChecked(prefs.getBoolean("olcum", false));
-        measureBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton b, boolean on) {
-                prefs.edit().putBoolean("olcum", on).apply();
-            }
-        });
-        root.addView(measureBox);
-        new Info(root, "Ölçümü göster ne yapar?",
-                "Her etiketin üstüne ince bir çerçeve (etiketin ölçtüğü alan; büyük alanlarda çerçeve en fazla 55 birim olabilir) ve "
-                + "çerçevenin köşesine küçük bir renk kutusu çizer. Kutu, etiketin hemen dışındaki ekran renginin ölçümüdür: "
-                + "etiket SAR diyor ama kutu mavi ise etiket yanlış yeri ölçüyor demektir. Bu çizimler de ekrana girdiği için "
-                + "ölçüme biraz karışabilir; yalnızca bakmak içindir, kullanmadan kapatın. Ayar anında geçerli olur.");
 
         // Test kaydı: taranan kareyi ve bulunan simgeleri saklar (harici ekran kaydı yakalamamızı durdurduğu için)
         CheckBox recBox = new CheckBox(this);

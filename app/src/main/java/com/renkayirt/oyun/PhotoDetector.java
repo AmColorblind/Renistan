@@ -154,6 +154,15 @@ final class PhotoDetector {
     /** Onceki taramanin simge yerlerini unutur (mod degisti, ekran kesildi). */
     void reset() { prevPos = new float[0][]; prevValid = false; }
 
+    /** Olcum goruntusu icin son taramanin alan haritasi (kopya; kare basina alan no, -1 yok). geo = {gw, gh, y0, CELL}. */
+    int[] regionMap(int[] geo) {
+        geo[0] = gw;
+        geo[1] = gh;
+        geo[2] = y0;
+        geo[3] = CELL;
+        return lab.clone();
+    }
+
     /** Kose rozetinin yeri (kucuk olcekte): sag ust, durum cubugunun hemen alti. out = {sol, ust, sag, alt}. */
     static void badgeRect(int w, int h, float[] out) {
         float size = w * 0.12f;
