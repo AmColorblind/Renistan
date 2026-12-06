@@ -172,7 +172,7 @@ public class StaticLoop3 {
         PLATE = false;
         String mod = "base";
         int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
-        int breathe = 0, tnoise = 0; boolean holdAlways = false; boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
+        int breathe = 0, tnoise = 0; boolean holdAlways = true, noSkip = false; boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
         float wx0 = -1, wy0 = -1, wr0 = 0; boolean gateOn = System.getenv("NOGATE") == null, clearOn = System.getenv("NOCLEAR") == null;
         String dump = null; String scene2 = null, erase = null, swap = null, fill = null; int at = -1, shiftDy = 0, fade = 0; long winOpt = -1;
         String framesDir = null, vidDir = null; double srcFps = 30; boolean validOpt = false;
@@ -187,6 +187,7 @@ public class StaticLoop3 {
             else if (a[i].equals("anim")) anim = true;
             else if (a[i].startsWith("breathe=")) breathe = Integer.parseInt(a[i].substring(8));
             else if (a[i].startsWith("tnoise=")) tnoise = Integer.parseInt(a[i].substring(7));
+            else if (a[i].equals("noskip")) noSkip = true;
             else if (a[i].startsWith("ha=")) holdAlways = a[i].endsWith("1");
             else if (a[i].startsWith("sticky=")) PhotoDetector.sticky = a[i].endsWith("1");
             else if (a[i].startsWith("sd=")) PhotoDetector.stickyDist = Integer.parseInt(a[i].substring(3));
@@ -442,6 +443,7 @@ public class StaticLoop3 {
                 if (skipIt && photo && pendTries < 3 && st.hasPending()) { skipIt = false; pendTries++; }
                 else if (!skipIt) pendTries = 0;
             }
+            if (noSkip) skipIt = false; // noskip: telefondaki gibi her kare taransin (atlama hic olmasin)
             if (skipIt) { skipped++; continue; }
             if (prod) clock.commit(st.scanNo() + 1, frame);
             lastHash = hash;

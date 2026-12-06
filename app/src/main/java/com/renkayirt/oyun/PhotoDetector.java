@@ -83,8 +83,9 @@ final class PhotoDetector {
     static volatile int stickyMove = 90;
     /** Onceki taramada da okunan karelerin en cok yuzde kaci stickyMove'dan fazla oynarsa ekran "degisti" sayilir ve bu taramada hic tutma yapilmaz. */
     static volatile int stickyBigPct = 10;
-    /** Bu tarama ekran degisirken mi yapiliyor? Duran ekranda sinirdaki kareyi tutmanin anlami yok (renk oynamiyor) ve eski etiket
-     *  sonsuza kadar kalirdi (tarama atlanir, sayac ilerlemez): o yuzden tutma yalniz degisen karede acik. */
+    /** Tutma acik mi (urunde her zaman acik; testler kapatabilir). 5 Aralik'ta yalniz ekran degisirken aciktik; ama telefon duran
+     *  ekranda da surekli tarayabiliyor ve gurultu sinirdaki kareleri oynatip etiketleri dalgalandiriyordu (6 Aralik). Yeni sahnede
+     *  bayat etiketi stickyBigPct (genis degisimde tutma yok) ve stickyMax birakir; 11 sahne cifti + parcali olaylarda fark yok. */
     private volatile boolean holdNow = true;
     void setHold(boolean on) { holdNow = on; }
     private final byte[] cvNew;                              // bu taramanin ham oy sonucu (tutma karari verilmeden once)

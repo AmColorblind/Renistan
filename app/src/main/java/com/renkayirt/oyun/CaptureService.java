@@ -867,7 +867,10 @@ public class CaptureService extends Service {
             if (photo) {
                 photoDetector.setSymbolDiscs(all, all.length / Detector.DISC);
                 photoDetector.setIgnoreRect(bx0, by0, bx1, by1); // kendi yuzen dugmemiz (koyu) siyah diye etiketlenmesin
-                photoDetector.setHold(sceneChanged);
+                // Sabit etiket her taramada acik: duran ekranda da surekli taranirsa (telefonda oluyor) yakalama gurultusu sinirdaki
+                // kareleri oynatip etiketleri dalgalandiriyordu (6 Aralik, cevrimdisi noskip+gurultu: degisim 31 -> 0). Yeni sahnede
+                // eski etiketi PhotoDetector kendisi birakir (karelerin %10'undan fazlasi cok oynarsa tutma yok; stickyMax sinir).
+                photoDetector.setHold(true);
                 raw = photoDetector.detect(pixels, prefs.getInt("yogun", PhotoDetector.MID));
                 bdg = photoDetector.badge();
             } else {
