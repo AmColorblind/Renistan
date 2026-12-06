@@ -50,6 +50,9 @@ jobs:
           cp app/build/outputs/apk/debug/*.apk /tmp/apks/yeni.apk
           (cd tools/emulator-test/sahne && gradle assembleDebug --no-daemon)
           cp tools/emulator-test/sahne/app/build/outputs/apk/debug/*.apk /tmp/apks/sahne.apk
+          mkdir -p /tmp/deney && git archive HEAD | tar -x -C /tmp/deney
+          (cd /tmp/deney && python3 tools/deney/hazirla.py && gradle assembleDebug --no-daemon)
+          cp /tmp/deney/app/build/outputs/apk/debug/*.apk /tmp/apks/deney.apk
           ls -la /tmp/apks
           git log --oneline -1
 

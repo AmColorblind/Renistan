@@ -1,7 +1,9 @@
 package com.renkayirt.oyun;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.IntentFilter;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -13,6 +15,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -75,6 +78,15 @@ public class AccessProbeService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        // Emulator testi (ui_check U7): adb ile "am broadcast -a com.renkayirt.oyun.deney.PROBE" deneyi baslatir
+        try {
+            IntentFilter f = new IntentFilter("com.renkayirt.oyun.deney.PROBE");
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(probeRx, f, Context.RECEIVER_EXPORTED);
+            else registerReceiver(probeRx, f);
+        } catch (Throwable ignored) {
+            // alici kaydedilemezse dugmeyle yine baslar
+        }
+        Log.i("RenkProbe", "servis baglandi");
         try {
             Toast.makeText(this, "RenkAyırt deney servisi açık. Uygulamaya dönüp \"Deneyi başlat\"a bas.",
                     Toast.LENGTH_LONG).show();
@@ -82,6 +94,14 @@ public class AccessProbeService extends AccessibilityService {
             // bildirim gosterilemezse deney yine de calisir
         }
     }
+
+    private final BroadcastReceiver probeRx = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            Log.i("RenkProbe", "yayin alindi: deney basliyor");
+            begin();
+        }
+    };
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -190,6 +210,18 @@ public class AccessProbeService extends AccessibilityService {
         }
         thumb.setImageBitmap(small);
         int avg = averageBrightness(small);
+        // son goruntu dosyaya (emulator testi karsilastirir: simgeler acikken / kapaliyken ayni mi)
+        try {
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "probe_last.png"));
+            try {
+                small.compress(Bitmap.CompressFormat.PNG, 100, fo);
+            } finally {
+                fo.close();
+            }
+        } catch (Throwable ignored) {
+            // dosya yazilamazsa onizleme yine gorunur
+        }
+        Log.i("RenkProbe", "goruntu " + pkg + " " + fullW + "x" + fullH + " parlaklik " + avg + " basarili " + (okCount));
         setCaption(header() + "\n" + pkg + "\n" + fullW + "x" + fullH + " → " + small.getWidth() + "x" + th
                 + "\nal " + tShot + " ms · çevir " + tCopy + " ms · küçült " + tScale + " ms"
                 + "\nparlaklık " + avg + (avg < 4 ? " (SİYAH: korumalı olabilir)" : "")
@@ -202,6 +234,7 @@ public class AccessProbeService extends AccessibilityService {
         if (!running) return;
         failCount++;
         setCaption(header() + "\n" + pkg + "\nhata: " + why + " (" + ms + " ms)\n" + counts());
+        Log.i("RenkProbe", "hata " + pkg + " " + why);
     }
 
     private String header() {

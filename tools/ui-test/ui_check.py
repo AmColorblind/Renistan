@@ -344,6 +344,83 @@ def servis_denemesi(w, h):
     E.adb('shell', 'am', 'force-stop', PKG)
 
 
+APK_DENEY = os.environ.get('APK_DENEY', '/tmp/apks/deney.apk')
+DPKG = 'com.renkayirt.oyun.deney'
+
+
+def _probe_png(dest):
+    """Deney uygulamasinin son pencere goruntusunu (files/probe_last.png) ceker; numpy dizi ya da None."""
+    import subprocess
+    import numpy as np
+    from PIL import Image
+    try:
+        data = subprocess.run(['adb', 'exec-out', 'run-as', DPKG, 'cat', 'files/probe_last.png'],
+                              capture_output=True, timeout=30).stdout
+        if not data or not data.startswith(b'\x89PNG'):
+            return None
+        open(dest, 'wb').write(data)
+        return np.asarray(Image.open(dest).convert('RGB')).astype(int)
+    except Exception:  # noqa
+        E.log('  [bilgi] probe_last.png alinamadi: ' + traceback.format_exc()[-300:])
+        return None
+
+
+def deney_denemesi(w, h):
+    """BILGI (gecti/kaldi saymaz): erisilebilirlik pencere goruntusu bizim simgeleri iceriyor mu? Simgeler acikken ve
+    kapaliyken (ana uygulama durdurulunca) iki pencere goruntusu ayniysa goruntu TEMIZ (simgeler dahil degil)."""
+    import numpy as np
+    E.log('\n########## U7: DENEY (erisilebilirlik pencere goruntusu; yalniz bilgi) ##########')
+    if not os.path.exists(APK_DENEY):
+        E.log('  [bilgi] deney APK yok, atlandi')
+        return
+    E.log(E.adb('install', '-r', APK_DENEY, timeout=180))
+    svc = DPKG + '/com.renkayirt.oyun.AccessProbeService'
+    E.sh('settings put secure enabled_accessibility_services %s' % svc)
+    E.sh('settings put secure accessibility_enabled 1')
+    time.sleep(4)
+    E.log('  [bilgi] erisilebilirlik: %s' % E.sh('settings get secure enabled_accessibility_services').strip())
+    disp = E.display_info()
+    # ana uygulama simgeleri cizsin (U6 ayarlari diskte: Karmasik + Asiri)
+    E.adb('shell', 'am', 'force-stop', PKG)
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    ok = E.start_capture(disp)
+    E.log('  [bilgi] ana servis basladi: %s' % ok)
+    time.sleep(2)
+    H.sahne_resim(ad)
+    time.sleep(8)
+    E.adb('logcat', '-c')
+    E.sh('am broadcast -a com.renkayirt.oyun.deney.PROBE -p %s' % DPKG)
+    time.sleep(7)
+    on = _probe_png('/tmp/probe_on.png')
+    scr_on = E.grab()
+    E.adb('shell', 'am', 'force-stop', PKG)  # simgeler kalkar
+    time.sleep(5)
+    off = _probe_png('/tmp/probe_off.png')
+    scr_off = E.grab()
+    E.log('  [bilgi] RenkProbe gunlugu: %s' % ' || '.join(E.adb('logcat', '-d', '-s', 'RenkProbe').strip().splitlines()[-6:]))
+    def fark(a, b):
+        if a is None or b is None or a.shape != b.shape:
+            return None
+        d = np.abs(a.astype(int) - b.astype(int)).max(axis=2)
+        return round(100.0 * (d > 40).mean(), 2)
+    fp, fs = fark(on, off), fark(scr_on, scr_off)
+    E.log('  [bilgi] pencere goruntusu boyut: %s / %s' % (None if on is None else on.shape, None if off is None else off.shape))
+    E.log('  [bilgi] simge acik-kapali farki: pencere goruntusu %% %s, ekran goruntusu (adb) %% %s' % (fp, fs))
+    if fp is None:
+        sonuc = 'BELIRSIZ (pencere goruntusu alinamadi)'
+    elif fs is not None and fs < 0.3:
+        sonuc = 'BELIRSIZ (adb ekraninda da simge farki yok: simgeler cizilmemis olabilir)'
+    elif fp < 0.3:
+        sonuc = 'TEMIZ (pencere goruntusunde bizim simgeler YOK)'
+    else:
+        sonuc = 'KIRLI (pencere goruntusunde simgeler VAR)'
+    E.log('DENEY-SONUC: %s' % sonuc)
+    E.sh('settings put secure enabled_accessibility_services null')
+    E.adb('uninstall', DPKG)
+
+
 def main():
     w, h = (int(v) for v in BOYUT.split('x'))
     E.log('=== ARAYUZ DENEMESI: boyut=%s yogunluk=%d ===' % (BOYUT, YOGUNLUK))
@@ -355,7 +432,7 @@ def main():
     E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
     E.sh('appops set %s PROJECT_MEDIA allow' % PKG)
     E.adb('logcat', '-c')
-    for adim in (ui_denemesi, servis_denemesi):
+    for adim in (ui_denemesi, servis_denemesi, deney_denemesi):
         try:
             adim(w, h)
         except Exception:  # noqa
