@@ -31,26 +31,17 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
       # Ayri DENEY uygulamasi (erisilebilirlik ile temiz ekran goruntusu): deponun kopyasinda, ana APK'ya dokunmadan.
-      # A-D varyantlari: telefonda kurulum engelinin nedenini bulmak icin (her biri ayri paket, yan yana kurulur).
-      - name: Deney APK'lari derle (A, B, C, D)
+      # 6 Aralik A-D testi: telefonda (Play Protect gelismis dolandiricilik korumasi) erisilebilirlik iceren her surum
+      # engellendi, servissiz surum (A) kuruldu. Emulatorde calisiyor (ui-test U7). Varyantlar: tools/deney/hazirla.py A|B|C|D.
+      - name: Deney APK derle (com.renkayirt.oyun.deney)
         run: |
-          mkdir -p /tmp/deney_out
-          for V in A B C D; do
-            rm -rf /tmp/deney_$V && mkdir -p /tmp/deney_$V
-            git archive HEAD | tar -x -C /tmp/deney_$V
-            (cd /tmp/deney_$V && python3 tools/deney/hazirla.py $V && gradle assembleDebug --no-daemon -q)
-            cp /tmp/deney_$V/app/build/outputs/apk/debug/*.apk /tmp/deney_out/Deney-$V.apk
-          done
-          mkdir -p /tmp/deney/app/build/outputs/apk/debug
-          cp /tmp/deney_out/Deney-D.apk /tmp/deney/app/build/outputs/apk/debug/app-debug.apk
-          ls -la /tmp/deney_out
+          mkdir -p /tmp/deney
+          git archive HEAD | tar -x -C /tmp/deney
+          cd /tmp/deney
+          python3 tools/deney/hazirla.py D
+          gradle assembleDebug --no-daemon -q
 
       - uses: actions/upload-artifact@v4
         with:
           name: RenkAyirt-Deney-APK
           path: /tmp/deney/app/build/outputs/apk/debug/*.apk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RenkAyirt-Deney-Testi-ABCD
-          path: /tmp/deney_out/*.apk
