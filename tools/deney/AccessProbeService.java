@@ -212,12 +212,15 @@ public class AccessProbeService extends AccessibilityService {
         int avg = averageBrightness(small);
         // son goruntu dosyaya (emulator testi karsilastirir: simgeler acikken / kapaliyken ayni mi)
         try {
-            java.io.FileOutputStream fo = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "probe_last.png"));
+            java.io.File tmp = new java.io.File(getFilesDir(), "probe_tmp.png");
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp);
             try {
                 small.compress(Bitmap.CompressFormat.PNG, 100, fo);
             } finally {
                 fo.close();
             }
+            // yarim dosya okunmasin: once gecici dosya, sonra tek adimda yeniden adlandir
+            tmp.renameTo(new java.io.File(getFilesDir(), "probe_last.png"));
         } catch (Throwable ignored) {
             // dosya yazilamazsa onizleme yine gorunur
         }

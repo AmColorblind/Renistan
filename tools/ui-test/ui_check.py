@@ -353,16 +353,17 @@ def _probe_png(dest):
     import subprocess
     import numpy as np
     from PIL import Image
-    try:
-        data = subprocess.run(['adb', 'exec-out', 'run-as', DPKG, 'cat', 'files/probe_last.png'],
-                              capture_output=True, timeout=30).stdout
-        if not data or not data.startswith(b'\x89PNG'):
-            return None
-        open(dest, 'wb').write(data)
-        return np.asarray(Image.open(dest).convert('RGB')).astype(int)
-    except Exception:  # noqa
-        E.log('  [bilgi] probe_last.png alinamadi: ' + traceback.format_exc()[-300:])
-        return None
+    for deneme in range(4):
+        try:
+            data = subprocess.run(['adb', 'exec-out', 'run-as', DPKG, 'cat', 'files/probe_last.png'],
+                                  capture_output=True, timeout=30).stdout
+            if data and data.startswith(b'\x89PNG'):
+                open(dest, 'wb').write(data)
+                return np.asarray(Image.open(dest).convert('RGB')).astype(int)
+        except Exception:  # noqa
+            E.log('  [bilgi] probe_last.png okunamadi (deneme %d): %s' % (deneme, traceback.format_exc()[-160:]))
+        time.sleep(0.7)
+    return None
 
 
 def deney_denemesi(w, h):
@@ -406,6 +407,15 @@ def deney_denemesi(w, h):
         d = np.abs(a.astype(int) - b.astype(int)).max(axis=2)
         return round(100.0 * (d > 40).mean(), 2)
     fp, fs = fark(on, off), fark(scr_on, scr_off)
+    try:
+        from PIL import Image
+        if on is not None and scr_on is not None:
+            sm = np.asarray(Image.fromarray(scr_on).resize((on.shape[1], on.shape[0]), Image.BILINEAR)).astype(int)
+            smo = np.asarray(Image.fromarray(scr_off).resize((on.shape[1], on.shape[0]), Image.BILINEAR)).astype(int) if scr_off is not None else None
+            E.log('  [bilgi] pencere(acik) ~ adb(acik) farki %% %s ; pencere(acik) ~ adb(kapali) farki %% %s'
+                  % (fark(on, sm), fark(on, smo)))
+    except Exception:  # noqa
+        E.log('  [bilgi] olcekli karsilastirma yapilamadi: ' + traceback.format_exc()[-200:])
     E.log('  [bilgi] pencere goruntusu boyut: %s / %s' % (None if on is None else on.shape, None if off is None else off.shape))
     E.log('  [bilgi] simge acik-kapali farki: pencere goruntusu %% %s, ekran goruntusu (adb) %% %s' % (fp, fs))
     if fp is None:
