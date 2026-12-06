@@ -1033,8 +1033,11 @@ public class CaptureService extends Service {
             p.setStyle(Paint.Style.FILL);
             p.setTextAlign(Paint.Align.CENTER);
             p.setFakeBoldText(true);
-            p.setTextSize(w * 0.3f);
-            c.drawText(svc.symbolsOn ? "ON" : "OFF", cx, cx - (p.descent() + p.ascent()) / 2f, p);
+            // Renk avcisi aciksa "ON" yerine ailenin kisa adi (filtre acik kalip unutulmasin)
+            int hunt = svc.prefs != null ? svc.prefs.getInt("avci", -1) : -1;
+            String txt = !svc.symbolsOn ? "OFF" : (hunt >= 0 && hunt < ColorGroups.SHORT.length ? ColorGroups.SHORT[hunt] : "ON");
+            p.setTextSize(w * (txt.length() >= 3 ? 0.25f : 0.3f));
+            c.drawText(txt, cx, cx - (p.descent() + p.ascent()) / 2f, p);
             // her saniye renk degistiren minik nokta: ekran sakin olsa da kare uretir (yakalama canli mi anlasilsin)
             p.setStyle(Paint.Style.FILL);
             p.setColor(svc.beat ? 0xFF2E2E2E : 0xFF242424);

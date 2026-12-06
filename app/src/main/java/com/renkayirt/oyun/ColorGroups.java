@@ -11,6 +11,9 @@ final class ColorGroups {
             "Kırmızılar", "Turuncular", "Sarılar", "Yeşiller", "Turkuazlar",
             "Maviler", "Morlar", "Pembeler", "Kahveler", "Beyaz, gri, siyah"};
 
+    /** Yuzen dugmede gosterilen kisa ad (Renk avcisi aciksa "ON" yerine). */
+    static final String[] SHORT = {"KRM", "TUR", "SAR", "YEŞ", "TKZ", "MAV", "MOR", "PEM", "KAH", "BGS"};
+
     /** Her ailenin renk numaralari, acıktan koyuya. */
     static final int[][] MEMBERS = {
             {22, 4, 5},        // Gul, Somon, Kirmizi
