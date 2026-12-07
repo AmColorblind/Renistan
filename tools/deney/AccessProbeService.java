@@ -49,7 +49,15 @@ public class AccessProbeService extends AccessibilityService {
 
     private static final int THUMB_W = 360;           // detektorun gordugu genislik (CaptureService.CAP_W ile ayni)
     private static final long RUN_MS = 3 * 60 * 1000L; // bir tur: 3 dakika, sonra kendi durur (isinma olmasin)
-    private static final long EVERY_MS = 2000L;       // iki goruntu arasi
+    private static final long EVERY_MS = 2000L;       // iki goruntu arasi (varsayilan)
+    // Olcum turu (adb yayini ekleri): aralik ms, sure ms, mod "pencere" (takeScreenshotOfWindow) ya da "ekran" (takeScreenshot)
+    private long everyMs = EVERY_MS;
+    private long runMs = RUN_MS;
+    private boolean displayMode;
+    private int statOk, statFail, statN;
+    private long statSumMs, statMaxMs;
+    private final java.util.TreeMap<Integer, Integer> statCodes = new java.util.TreeMap<Integer, Integer>();
+    private long statT0;
     private static final long STUCK_MS = 4000L;       // bu kadar sure yanit gelmezse takildi sayilir
 
     private static AccessProbeService instance;
@@ -98,7 +106,10 @@ public class AccessProbeService extends AccessibilityService {
     private final BroadcastReceiver probeRx = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            Log.i("RenkProbe", "yayin alindi: deney basliyor");
+            everyMs = Math.max(20L, i.getLongExtra("aralik", EVERY_MS));
+            runMs = Math.max(1000L, i.getLongExtra("sure", RUN_MS));
+            displayMode = "ekran".equals(i.getStringExtra("mod"));
+            Log.i("RenkProbe", "yayin alindi: deney basliyor aralik=" + everyMs + " sure=" + runMs + " mod=" + (displayMode ? "ekran" : "pencere"));
             begin();
         }
     };
@@ -135,7 +146,14 @@ public class AccessProbeService extends AccessibilityService {
             okCount = 0;
             failCount = 0;
             pending = false;
-            endAt = SystemClock.uptimeMillis() + RUN_MS;
+            endAt = SystemClock.uptimeMillis() + runMs;
+            statOk = 0;
+            statFail = 0;
+            statN = 0;
+            statSumMs = 0;
+            statMaxMs = 0;
+            statCodes.clear();
+            statT0 = SystemClock.uptimeMillis();
             running = true;
             showBox();
             setCaption("Deney başladı...");
@@ -151,6 +169,13 @@ public class AccessProbeService extends AccessibilityService {
     }
 
     private void end() {
+        if (running) {
+            long dt = Math.max(1L, SystemClock.uptimeMillis() - statT0);
+            Log.i("RenkProbe", "OZET mod=" + (displayMode ? "ekran" : "pencere") + " aralik=" + everyMs + " sure=" + dt
+                    + " basarili=" + statOk + " hata=" + statFail + " kodlar=" + statCodes
+                    + String.format(Locale.US, " saniyede=%.2f ort_ms=%.1f maks_ms=%d", statOk * 1000.0 / dt,
+                    statN > 0 ? statSumMs / (double) statN : 0.0, statMaxMs));
+        }
         running = false;
         pending = false;
         handler.removeCallbacks(tick);
@@ -180,7 +205,7 @@ public class AccessProbeService extends AccessibilityService {
                 failCount++;
                 setCaption(header() + "\nhata: " + t + "\n" + counts());
             }
-            handler.postDelayed(this, EVERY_MS);
+            handler.postDelayed(this, everyMs);
         }
     };
 
@@ -192,7 +217,8 @@ public class AccessProbeService extends AccessibilityService {
         }
         pending = true;
         pendingSince = SystemClock.uptimeMillis();
-        Api34.shoot(this);
+        if (displayMode) Api34.shootDisplay(this);
+        else Api34.shoot(this);
     }
 
     // ---- sonuc bildirimleri (hepsi ana is parcaciginda) ----
@@ -200,6 +226,10 @@ public class AccessProbeService extends AccessibilityService {
     /** Basarili goruntu: kucuk bitmap ekrana konur, altina olculer yazilir. */
     private void onFrame(Bitmap small, int fullW, int fullH, String pkg, long tShot, long tCopy, long tScale) {
         pending = false;
+        statOk++;
+        statN++;
+        statSumMs += tShot;
+        statMaxMs = Math.max(statMaxMs, tShot);
         if (!running || thumb == null) return;
         okCount++;
         int th = small.getHeight();
@@ -210,8 +240,8 @@ public class AccessProbeService extends AccessibilityService {
         }
         thumb.setImageBitmap(small);
         int avg = averageBrightness(small);
-        // son goruntu dosyaya (emulator testi karsilastirir: simgeler acikken / kapaliyken ayni mi)
-        try {
+        // son goruntu dosyaya (emulator testi karsilastirir: simgeler acikken / kapaliyken ayni mi); hiz olcumunde yazma
+        if (everyMs >= 1000L) try {
             java.io.File tmp = new java.io.File(getFilesDir(), "probe_tmp.png");
             java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp);
             try {
@@ -234,6 +264,10 @@ public class AccessProbeService extends AccessibilityService {
     /** Basarisiz: neden yazilir. */
     private void onFail(String why, String pkg, long ms) {
         pending = false;
+        statFail++;
+        int code = why.contains("(3)") ? 3 : why.contains("(6)") ? 6 : why.contains("(1)") ? 1 : why.contains("(4)") ? 4 : -1;
+        Integer old = statCodes.get(code);
+        statCodes.put(code, old == null ? 1 : old + 1);
         if (!running) return;
         failCount++;
         setCaption(header() + "\n" + pkg + "\nhata: " + why + " (" + ms + " ms)\n" + counts());
@@ -382,6 +416,23 @@ public class AccessProbeService extends AccessibilityService {
                         @Override
                         public void onFailure(int errorCode) {
                             s.onFail(errorText(errorCode), pkg, SystemClock.uptimeMillis() - t0);
+                        }
+                    });
+        }
+
+        /** Tum ekranin goruntusu (takeScreenshot, Android 11+): bizim katman dahil mi diye karsilastirmak icin. */
+        static void shootDisplay(final AccessProbeService s) {
+            final long t0 = SystemClock.uptimeMillis();
+            s.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, s.getMainExecutor(),
+                    new AccessibilityService.TakeScreenshotCallback() {
+                        @Override
+                        public void onSuccess(AccessibilityService.ScreenshotResult result) {
+                            convert(s, result, "EKRAN", t0);
+                        }
+
+                        @Override
+                        public void onFailure(int errorCode) {
+                            s.onFail(errorText(errorCode), "EKRAN", SystemClock.uptimeMillis() - t0);
                         }
                     });
         }

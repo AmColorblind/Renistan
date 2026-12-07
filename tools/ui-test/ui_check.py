@@ -367,10 +367,11 @@ def _probe_png(dest):
 
 
 def deney_denemesi(w, h):
-    """BILGI (gecti/kaldi saymaz): erisilebilirlik pencere goruntusu bizim simgeleri iceriyor mu? Simgeler acikken ve
-    kapaliyken (ana uygulama durdurulunca) iki pencere goruntusu ayniysa goruntu TEMIZ (simgeler dahil degil)."""
+    """BILGI (gecti/kaldi saymaz): erisilebilirlik ekran goruntusu bizim simgeleri iceriyor mu, ne kadar hizli?
+    (1) pencere (takeScreenshotOfWindow) ve (2) ekran (takeScreenshot): simgeler acikken ve kapaliyken (ana uygulama
+    durdurulunca) iki goruntu ayniysa TEMIZ. (3) hiz: farkli araliklarla saniyede kac goruntu, hata kodlari, sure."""
     import numpy as np
-    E.log('\n########## U7: DENEY (erisilebilirlik pencere goruntusu; yalniz bilgi) ##########')
+    E.log('\n########## U7: DENEY (erisilebilirlik ekran goruntusu; yalniz bilgi) ##########')
     if not os.path.exists(APK_DENEY):
         E.log('  [bilgi] deney APK yok, atlandi')
         return
@@ -381,52 +382,59 @@ def deney_denemesi(w, h):
     time.sleep(4)
     E.log('  [bilgi] erisilebilirlik: %s' % E.sh('settings get secure enabled_accessibility_services').strip())
     disp = E.display_info()
-    # ana uygulama simgeleri cizsin (U6 ayarlari diskte: Karmasik + Asiri)
-    E.adb('shell', 'am', 'force-stop', PKG)
     ad = H.asset_adi(1, w, h)
-    H.sahne_resim(ad)
-    time.sleep(3)
-    ok = E.start_capture(disp)
-    E.log('  [bilgi] ana servis basladi: %s' % ok)
-    time.sleep(2)
-    H.sahne_resim(ad)
-    time.sleep(8)
-    E.adb('logcat', '-c')
-    E.sh('am broadcast -a com.renkayirt.oyun.deney.PROBE -p %s' % DPKG)
-    time.sleep(7)
-    on = _probe_png('/tmp/probe_on.png')
-    scr_on = E.grab()
-    E.adb('shell', 'am', 'force-stop', PKG)  # simgeler kalkar
-    time.sleep(5)
-    off = _probe_png('/tmp/probe_off.png')
-    scr_off = E.grab()
-    E.log('  [bilgi] RenkProbe gunlugu: %s' % ' || '.join(E.adb('logcat', '-d', '-s', 'RenkProbe').strip().splitlines()[-6:]))
+
     def fark(a, b):
         if a is None or b is None or a.shape != b.shape:
             return None
         d = np.abs(a.astype(int) - b.astype(int)).max(axis=2)
         return round(100.0 * (d > 40).mean(), 2)
-    fp, fs = fark(on, off), fark(scr_on, scr_off)
-    try:
-        from PIL import Image
-        if on is not None and scr_on is not None:
-            sm = np.asarray(Image.fromarray(scr_on).resize((on.shape[1], on.shape[0]), Image.BILINEAR)).astype(int)
-            smo = np.asarray(Image.fromarray(scr_off).resize((on.shape[1], on.shape[0]), Image.BILINEAR)).astype(int) if scr_off is not None else None
-            E.log('  [bilgi] pencere(acik) ~ adb(acik) farki %% %s ; pencere(acik) ~ adb(kapali) farki %% %s'
-                  % (fark(on, sm), fark(on, smo)))
-    except Exception:  # noqa
-        E.log('  [bilgi] olcekli karsilastirma yapilamadi: ' + traceback.format_exc()[-200:])
-    E.log('  [bilgi] pencere goruntusu boyut: %s / %s' % (None if on is None else on.shape, None if off is None else off.shape))
-    E.log('  [bilgi] simge acik-kapali farki: pencere goruntusu %% %s, ekran goruntusu (adb) %% %s' % (fp, fs))
-    if fp is None:
-        sonuc = 'BELIRSIZ (pencere goruntusu alinamadi)'
-    elif fs is not None and fs < 0.3:
-        sonuc = 'BELIRSIZ (adb ekraninda da simge farki yok: simgeler cizilmemis olabilir)'
-    elif fp < 0.3:
-        sonuc = 'TEMIZ (pencere goruntusunde bizim simgeler YOK)'
-    else:
-        sonuc = 'KIRLI (pencere goruntusunde simgeler VAR)'
-    E.log('DENEY-SONUC: %s' % sonuc)
+
+    def karsilastir(mod):
+        E.adb('shell', 'am', 'force-stop', PKG)
+        H.sahne_resim(ad)
+        time.sleep(3)
+        ok = E.start_capture(disp)
+        E.log('  [bilgi] (%s) ana servis basladi: %s' % (mod, ok))
+        time.sleep(2)
+        H.sahne_resim(ad)
+        time.sleep(8)
+        E.sh('am broadcast -a com.renkayirt.oyun.deney.PROBE -p %s --el aralik 2000 --el sure 30000 --es mod %s' % (DPKG, mod))
+        time.sleep(7)
+        on = _probe_png('/tmp/probe_on_%s.png' % mod)
+        scr_on = E.grab()
+        E.adb('shell', 'am', 'force-stop', PKG)  # simgeler kalkar
+        time.sleep(5)
+        off = _probe_png('/tmp/probe_off_%s.png' % mod)
+        scr_off = E.grab()
+        fp, fs = fark(on, off), fark(scr_on, scr_off)
+        E.log('  [bilgi] (%s) boyut: %s / %s; simge acik-kapali farki: deney goruntusu %% %s, adb ekran %% %s'
+              % (mod, None if on is None else on.shape, None if off is None else off.shape, fp, fs))
+        if fp is None:
+            sonuc = 'BELIRSIZ (goruntu alinamadi)'
+        elif fs is not None and fs < 0.3:
+            sonuc = 'BELIRSIZ (adb ekraninda da simge farki yok)'
+        elif fp < 0.3:
+            sonuc = 'TEMIZ (bizim simgeler YOK)'
+        else:
+            sonuc = 'KIRLI (bizim simgeler VAR)'
+        E.log('DENEY-SONUC[%s]: %s' % (mod, sonuc))
+        time.sleep(31)  # tur bitsin
+
+    for mod in ('pencere', 'ekran'):
+        try:
+            karsilastir(mod)
+        except Exception:  # noqa
+            E.log('  [bilgi] karsilastirma hatasi (%s): %s' % (mod, traceback.format_exc()[-300:]))
+    # hiz olcumu (sahne on planda, ana uygulama kapali)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    for mod, aralik in (('pencere', 50), ('pencere', 150), ('pencere', 340), ('ekran', 50), ('ekran', 340)):
+        E.adb('logcat', '-c')
+        E.sh('am broadcast -a com.renkayirt.oyun.deney.PROBE -p %s --el aralik %d --el sure 8000 --es mod %s' % (DPKG, aralik, mod))
+        time.sleep(10)
+        oz = [l for l in E.adb('logcat', '-d', '-s', 'RenkProbe').splitlines() if 'OZET' in l]
+        E.log('DENEY-HIZ %s' % (oz[-1].split('OZET', 1)[1].strip() if oz else '(ozet yok) mod=%s aralik=%d' % (mod, aralik)))
     E.sh('settings put secure enabled_accessibility_services null')
     E.adb('uninstall', DPKG)
 
