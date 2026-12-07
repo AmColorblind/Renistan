@@ -31,12 +31,13 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
       # PLAY surumu (erisilebilirlik kaynagi): deponun kopyasinda tools/play/hazirla.py. GitHub APK'si degismez.
-      - name: Play APK derle (erisilebilirlik ile; yalniz deneme/emulator icin, imzasiz debug)
+      # --deneme: ayri paket (com.renkayirt.oyun.erisim, "RenkAyırt Erişim"): telefonda ana uygulamanin yanina kurulur.
+      - name: Play APK derle (erisilebilirlik ile; yalniz deneme icin, debug, ayri paket)
         run: |
           mkdir -p /tmp/play
           git archive HEAD | tar -x -C /tmp/play
           cd /tmp/play
-          python3 tools/play/hazirla.py
+          python3 tools/play/hazirla.py --deneme
           gradle assembleDebug --no-daemon -q
 
       - uses: actions/upload-artifact@v4

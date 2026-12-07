@@ -4,9 +4,13 @@
 GitHub APK'si erisilebilirlik BILDIRMEZ: internetten indirilip kurulan ve erisilebilirlik bildiren uygulamalari Google Play
 Protect engelliyor (6 Aralik 2026, telefonda A-D testi). Play'den kurulan uygulamada bu engel yok; Play surumu kareyi
 erisilebilirlik pencere goruntusunden alabilir (simge katmani goruntude yok; emulator testi U7).
-Kullanim (depo kokunde): python3 tools/play/hazirla.py
+Kullanim (depo kokunde): python3 tools/play/hazirla.py [--deneme]
+  --deneme: telefonda denemek icin ayri paket (com.renkayirt.oyun.erisim, ad "RenkAyırt Erişim"); ana uygulamanin
+            yanina kurulur, onu silmez. Play'e yuklenen surumde KULLANILMAZ (paket adi com.renkayirt.oyun kalmali).
 """
-import os, shutil
+import os, shutil, sys
+
+deneme = '--deneme' in sys.argv[1:]
 
 root = os.getcwd()
 src = os.path.join(root, 'tools', 'play')
@@ -38,5 +42,16 @@ service = '''        <service
     </application>'''
 assert m.count('    </application>') == 1, 'manifest bicimi beklenmedik'
 m = m.replace('    </application>', service, 1)
+if deneme:
+    assert 'android:label="RenkAyırt"' in m, 'manifest etiketi bulunamadi'
+    m = m.replace('android:label="RenkAyırt"', 'android:label="RenkAyırt Erişim"', 1)
 open(man, 'w', encoding='utf-8').write(m)
-print('play hazir: erisilebilirlik servisi eklendi (com.renkayirt.oyun)')
+paket = 'com.renkayirt.oyun'
+if deneme:
+    gp = os.path.join(root, 'app', 'build.gradle')
+    g = open(gp, encoding='utf-8').read()
+    assert "applicationId 'com.renkayirt.oyun'" in g, 'applicationId bulunamadi'
+    paket += '.erisim'
+    g = g.replace("applicationId 'com.renkayirt.oyun'", "applicationId '%s'" % paket, 1)
+    open(gp, 'w', encoding='utf-8').write(g)
+print('play hazir: erisilebilirlik servisi eklendi (%s)' % paket)
