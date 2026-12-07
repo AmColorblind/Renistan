@@ -1210,7 +1210,10 @@ public class CaptureService extends Service implements NisanView.Host {
             }
             // Olcum yazisi her saniye degisir; dugme bolgesi "ekran degisti mi" kontrolune girmesin
             int bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
-            if (btnScrW > 0) {
+            // Temiz kare (erisilebilirlik, Android 14+ pencere goruntusu): bizim dugme, etiketler, cizgiler goruntude YOK.
+            // Kendi cizimlerimizi maskelemek / hesaptan dusmek gereksiz; maskeler etiketin altindaki rengi okumayi engelliyordu.
+            boolean clean = erisim && erisimClean;
+            if (btnScrW > 0 && !clean) {
                 bx0 = Math.max(0, (int) (btnScrX * (float) capW / realW) - 1);
                 bx1 = Math.min(capW, (int) Math.ceil((btnScrX + btnScrW) * (float) capW / realW) + 1);
                 by0 = Math.max(0, (int) (btnScrY * (float) capH / realH) - 1);
@@ -1286,8 +1289,8 @@ public class CaptureService extends Service implements NisanView.Host {
             if (settleDue) settled = true;
             clock.commit(stabilizer.scanNo() + 1, pixels);
 
-            float[] a = discsA;
-            float[] b = discsB;
+            float[] a = clean ? new float[0] : discsA;
+            float[] b = clean ? new float[0] : discsB;
             float[] all = new float[a.length + b.length];
             System.arraycopy(a, 0, all, 0, a.length);
             System.arraycopy(b, 0, all, a.length, b.length);
@@ -1383,9 +1386,12 @@ public class CaptureService extends Service implements NisanView.Host {
             if (symbolsOn && changed) {
                 overlay.setMeasure(false, null); // canli olcum cizimi kaldirildi (kendi cizimini olcuyordu); yerine Snapshot
                 overlay.update(items, capW, capH, style, sf, bdg, plate);
-                drawnPacked = ChangeClock.pack(items, sf);
-                settled = false;
-                settleAt = now + ChangeClock.WINDOW_MS + 60;
+                // temiz karede cizili etiket goruntuye girmez: degisim saatinden dusulecek yer yok, yansima beklenmez
+                drawnPacked = clean ? ChangeClock.EMPTY : ChangeClock.pack(items, sf);
+                if (!clean) {
+                    settled = false;
+                    settleAt = now + ChangeClock.WINDOW_MS + 60;
+                }
             }
             if (lookChanged) clock.reset(drawnPacked, now); // tum simgelerin gorunumu degisti: ekran degisim saati bastan
             else clock.advance(drawnPacked, now);
