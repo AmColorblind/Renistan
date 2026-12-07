@@ -771,7 +771,15 @@ public class CaptureService extends Service implements NisanView.Host {
         long now = SystemClock.uptimeMillis();
         long el = Math.max(1, now - statLastTick);
         statLastTick = now;
+        boolean wasEn = Dil.en;
         Dil.load(prefs);
+        if (wasEn != Dil.en) {
+            // dil degisti: cizili etiketler ve nisangah yeni dilde yeniden cizilsin (ekran sabitse tarama yok)
+            OverlayView ov = overlay;
+            if (ov != null) ov.postInvalidate();
+            NisanView nv = nisan;
+            if (nv != null) nv.postInvalidate();
+        }
         checkRotation(); // dondurme dinleyicisi kacirirsa yedek
         checkLost();
         if (statScans > 0) lastDet = String.format(java.util.Locale.US, "%.1f", statDetNs / 1e6f / statScans);

@@ -1,4 +1,4 @@
-RenkAyırt is a free, open-source helper for people with colour blindness (colour vision deficiency). It puts small labels with the colour's name on top of coloured areas of your screen: KRM (red), YEŞ (green), MAV (blue), TUR (orange), MOR (purple), PEM (pink): 30 colours in total. Labels are short Turkish colour codes; the in-app list shows every code next to its colour.
+RenkAyırt is a free, open-source helper for people with colour blindness (colour vision deficiency). It puts small labels with the colour's name on top of coloured areas of your screen: RED, GRN (green), BLU (blue), ORG (orange), PUR (purple), PNK (pink): 30 colours in total. The in-app list shows every code next to its colour.
 
 Where it helps
 • Colour-matching games and puzzles
@@ -10,6 +10,8 @@ Highlights
 • Simple mode (flat-coloured games) and Complex mode (photos, video).
 • Readable yellow label or outline style, 3 letters or numbers.
 • Measurement view: shows which area each label measured.
+• Crosshair: a draggable crosshair with a magnifier tells the colour of a small spot where a label does not fit.
+• Portrait and landscape; English and Turkish (follows your phone language).
 
 Privacy
 • The screen image is processed only on your phone. Nothing is stored or sent anywhere. The app has no internet permission.

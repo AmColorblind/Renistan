@@ -10,6 +10,8 @@ Nerede işe yarar?
 • Basit mod (düz renkli oyunlar) ve Karmaşık mod (fotoğraf, video).
 • Okunaklı sarı etiket ya da çerçeve stili, 3 harf ya da sayı.
 • Ölçüm görüntüsü: her etiketin ekranda hangi alanı ölçtüğünü gösterir.
+• Nişangâh: sürüklenebilir artı ve büyüteç; etiket sığmayan küçük bir yerin rengini söyler.
+• Dikey ve yatay ekran; Türkçe ve İngilizce (telefonun diline göre).
 
 Gizlilik
 • Ekran görüntüsü yalnız telefonunuzda işlenir. Hiçbir şey kaydedilmez, hiçbir yere gönderilmez. Uygulamanın internet izni yoktur.
