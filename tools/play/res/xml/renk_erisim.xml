@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Play surumu: renk etiketleri icin on plandaki uygulamanin goruntusu (simge katmani olmadan). Renk korlugu icin erisilebilirlik araci. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:notificationTimeout="200"
+    android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
+    android:isAccessibilityTool="true"
+    android:description="@string/erisim_aciklama" />

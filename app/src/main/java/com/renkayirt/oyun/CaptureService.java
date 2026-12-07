@@ -46,6 +46,10 @@ import java.util.List;
 public class CaptureService extends Service {
 
     static final String ACTION_STOP = "com.renkayirt.oyun.STOP";
+    /** Erisilebilirlik kaynagiyla basla (Play surumu): MediaProjection izni sorulmaz, kareyi ErisimKoprusu verir. */
+    static final String ACTION_ERISIM = "com.renkayirt.oyun.ERISIM";
+    /** Erisilebilirlik pencere goruntusu saniyede en fazla ~3 (Android 12+ sinir): iki istek arasi en az bu kadar. */
+    private static final long ERISIM_MIN_GAP_MS = 340;
     private static final String CHANNEL = "renkayirt";
     private static final int CAP_W = 360;
     // Guc tasarrufu modu varsayilan olarak acik (calismayan telefonda kendini kapatir)
@@ -105,6 +109,10 @@ public class CaptureService extends Service {
     private float lastSf = -1f;
     private long lastProc;
     private boolean destroyed;
+    private boolean erisim;          // kare kaynagi erisilebilirlik (MediaProjection yok)
+    private boolean erisimBusy;      // istek yolda
+    private long erisimLastReq;
+    private int erisimFails;
     private volatile boolean symbolsOn = true;
     private volatile float[] discsA = new float[0];
     private volatile float[] discsB = new float[0];
@@ -187,7 +195,11 @@ public class CaptureService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (intent == null || projection != null) return START_NOT_STICKY;
+        if (intent == null || projection != null || erisim) return START_NOT_STICKY;
+        if (ACTION_ERISIM.equals(intent.getAction())) {
+            startErisim();
+            return START_NOT_STICKY;
+        }
         try {
             startForegroundNow();
             int code = intent.getIntExtra("code", 0);
@@ -250,6 +262,94 @@ public class CaptureService extends Service {
         }
         return START_NOT_STICKY;
     }
+
+    /** Erisilebilirlik kaynagi: MediaProjection yok; kareler ErisimKoprusu'ndan, en fazla ~3/sn. */
+    private void startErisim() {
+        try {
+            if (ErisimKoprusu.provider == null) {
+                Toast.makeText(this, "Erişilebilirlik servisi açık değil", Toast.LENGTH_LONG).show();
+                stopSelf();
+                return;
+            }
+            erisim = true;
+            prefs = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            thread = new HandlerThread("renkayirt-yakala", Process.THREAD_PRIORITY_BACKGROUND);
+            thread.start();
+            bg = new Handler(thread.getLooper());
+            wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+            power = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            DisplayMetrics dm = new DisplayMetrics();
+            getRealMetrics(dm);
+            realW = dm.widthPixels;
+            realH = dm.heightPixels;
+            capW = CAP_W;
+            capH = Math.max(100, Math.round(realH * (float) CAP_W / realW));
+            pixels = new int[capW * capH];
+            rowBuf = new int[capW];
+            detector = new Detector(capW, capH);
+            photoDetector = new PhotoDetector(capW, capH);
+            clock = new ChangeClock(capW, capH);
+            stabilizer.setProbe(clock);
+            addOverlay();
+            addButton();
+            statLastTick = SystemClock.uptimeMillis();
+            bg.postDelayed(statsRun, 1000);
+            bg.post(erisimRun);
+        } catch (Exception e) {
+            Toast.makeText(this, "Başlatılamadı: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+            stopSelf();
+        }
+    }
+
+    /** Erisilebilirlik dongusu (bg): tarama araligi gelince bir kare ister; kare gelince ortak isleme gider. */
+    private final Runnable erisimRun = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed || !erisim) return;
+            long now = SystemClock.uptimeMillis();
+            long wait = Math.max(ERISIM_MIN_GAP_MS, curGap > 0 ? curGap : ERISIM_MIN_GAP_MS);
+            if (!symbolsOn) wait = 500;
+            ErisimKoprusu.Provider pv = ErisimKoprusu.provider;
+            if (pv == null) {
+                // servis kapandi (kullanici kapatti ya da sistem): dur
+                stopSelf();
+                return;
+            }
+            if (!erisimBusy && now - erisimLastReq >= wait && symbolsOn && (power == null || power.isInteractive())) {
+                erisimBusy = true;
+                erisimLastReq = now;
+                try {
+                    pv.request(capW, capH, realW, realH, new ErisimKoprusu.Sink() {
+                        @Override
+                        public void onFrame(final int[] argb, final boolean clean, final int vx0, final int vy0, final int vx1,
+                                            final int vy1, String why) {
+                            Handler h = bg;
+                            if (h == null) return;
+                            h.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    erisimBusy = false;
+                                    if (destroyed) return;
+                                    if (argb == null) {
+                                        erisimFails++;
+                                        return;
+                                    }
+                                    erisimFails = 0;
+                                    photoDetector.setValidArea(vx0, vy0, vx1, vy1);
+                                    processCommon(null, argb);
+                                }
+                            });
+                        }
+                    });
+                } catch (Throwable t) {
+                    erisimBusy = false;
+                }
+            }
+            if (erisimBusy && now - erisimLastReq > 4000) erisimBusy = false; // yanit gelmedi: yeniden dene
+            Handler h = bg;
+            if (h != null) h.postDelayed(this, 60);
+        }
+    };
 
     @SuppressWarnings("deprecation")
     private static Intent readData(Intent intent) {
@@ -726,11 +826,21 @@ public class CaptureService extends Service {
     /** Dondurur: kare alindi mi (alindiysa tasarruf modu durdurma karari verir). */
     private boolean processFrame(ImageReader r) {
         Image img = null;
-        boolean got = false;
         try {
             img = r.acquireLatestImage();
             if (img == null) return false;
-            got = true;
+            processCommon(img, null);
+            return true;
+        } catch (Exception e) {
+            return true;
+        } finally {
+            if (img != null) img.close();
+        }
+    }
+
+    /** Ortak tarama: kare ya MediaProjection'dan (img) ya erisilebilirlikten (argb, capW x capH ARGB) gelir. */
+    private void processCommon(Image img, int[] argb) {
+        try {
             statFrames++;
             saveMode = prefs.getBoolean("tasarruf", SAVE_DEFAULT);
             boolean photo = prefs.getInt("mod", 0) == 1;
@@ -752,9 +862,9 @@ public class CaptureService extends Service {
             gap *= heatMult; // telefon isindiysa ya da pil azsa yavasla
             gap = Math.max(gap, lastCostMs * capMul); // islemci en fazla yaklasik %25 (Asiri: %33) mesgul olsun
             curGap = gap;
-            if (now - lastProc < gap) return true;
+            if (now - lastProc < gap) return;
             lastProc = now;
-            if (!symbolsOn) return true;
+            if (!symbolsOn) return;
             if (photo != lastPhoto) {
                 // mod degisti: eski simgeleri, izleri ve ekran ozetini sil
                 lastPhoto = photo;
@@ -784,11 +894,15 @@ public class CaptureService extends Service {
             }
             long t0 = now;
 
-            Image.Plane plane = img.getPlanes()[0];
-            ByteBuffer buf = plane.getBuffer();
-            buf.order(ByteOrder.nativeOrder());
-            IntBuffer ib = buf.asIntBuffer();
-            int rowInts = plane.getRowStride() / 4;
+            IntBuffer ib = null;
+            int rowInts = capW;
+            if (img != null) {
+                Image.Plane plane = img.getPlanes()[0];
+                ByteBuffer buf = plane.getBuffer();
+                buf.order(ByteOrder.nativeOrder());
+                ib = buf.asIntBuffer();
+                rowInts = plane.getRowStride() / 4;
+            }
             // Olcum yazisi her saniye degisir; dugme bolgesi "ekran degisti mi" kontrolune girmesin
             int bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
             if (btnScrW > 0) {
@@ -798,20 +912,26 @@ public class CaptureService extends Service {
                 by1 = Math.min(capH, (int) Math.ceil((btnScrY + btnScrH) * (float) capH / realH) + 1);
             }
             int firstRow = photo ? photoDetector.firstRow() : detector.firstRow();
-            for (int y = firstRow; y < capH; y++) {
-                ib.position(y * rowInts);
-                ib.get(rowBuf, 0, capW);
-                int o = y * capW;
-                for (int x = 0; x < capW; x++) {
-                    int v = rowBuf[x]; // bellekte R,G,B,A sirasi: int olarak A B G R
-                    int px = 0xFF000000 | (v & 0xFF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF);
-                    pixels[o + x] = px;
+            if (ib != null) {
+                for (int y = firstRow; y < capH; y++) {
+                    ib.position(y * rowInts);
+                    ib.get(rowBuf, 0, capW);
+                    int o = y * capW;
+                    for (int x = 0; x < capW; x++) {
+                        int v = rowBuf[x]; // bellekte R,G,B,A sirasi: int olarak A B G R
+                        int px = 0xFF000000 | (v & 0xFF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF);
+                        pixels[o + x] = px;
+                    }
                 }
+            } else {
+                int from = firstRow * capW;
+                System.arraycopy(argb, from, pixels, from, capW * capH - from);
             }
             TestRecorder rec = recorder;
             boolean recGrab = false;
             if (rec != null) { // test kaydi: bu karenin tamami (tarama sonucuyla birlikte commit edilir)
-                rec.grab(ib, rowInts, capW, capH, rowBuf);
+                if (ib != null) rec.grab(ib, rowInts, capW, capH, rowBuf);
+                else rec.grabPixels(argb, capW, capH);
                 recGrab = true;
             }
             // Ekran degisti mi: son bilinen kareyle karsilastir (kendi simgelerimizin degisen yerleri ve dugme bolgesi haric)
@@ -822,7 +942,7 @@ public class CaptureService extends Service {
                 // Tek bozuk / siyah kare (ornegin yakalama yeniden baglanirken) tum simgeleri silmesin: gercek ekran degisimi
                 // birkac kare surer. Ust uste 2 karede (siyah kareyse 4) buyuk degisim varsa sil; ilk karede referansa dokunmadan bekle.
                 bigSeen++;
-                if (bigSeen < (clock.blank(pixels) ? 4 : 2)) return true;
+                if (bigSeen < (clock.blank(pixels) ? 4 : 2)) return;
                 bigSeen = 0;
                 clearAll(); // ekran bastan sona degisiyor: eski simgeler artik yanlis, sifirdan basla
                 gateOpen = false;
@@ -841,7 +961,7 @@ public class CaptureService extends Service {
                     if (timeout) noClearUntil = now + 10000; // ekran hic oturmadi: bir sure silme
                 } else {
                     clock.commit(stabilizer.scanNo() + 1, pixels);
-                    return true;
+                    return;
                 }
             }
             boolean sceneChanged = nflag > ChangeClock.SCENE_THR;
@@ -857,7 +977,7 @@ public class CaptureService extends Service {
             } else if (!skip && sceneChanged) {
                 pendTries = 0;
             }
-            if (skip) return true;
+            if (skip) return;
             if (settleDue) settled = true;
             clock.commit(stabilizer.scanNo() + 1, pixels);
 
@@ -905,7 +1025,7 @@ public class CaptureService extends Service {
                 clock.advance(drawnPacked, now);
                 quietScans = 0;
                 lastCostMs = SystemClock.uptimeMillis() - t0;
-                return true;
+                return;
             }
             int style = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
             boolean plate = prefs.getInt("zemin", 0) == 1;
@@ -953,10 +1073,7 @@ public class CaptureService extends Service {
             lastCostMs = SystemClock.uptimeMillis() - t0;
         } catch (Exception e) {
             // tek kare hatasi onemsiz, sonraki kare denenir
-        } finally {
-            if (img != null) img.close();
         }
-        return got;
     }
 
     @Override

@@ -439,6 +439,63 @@ def deney_denemesi(w, h):
     E.adb('uninstall', DPKG)
 
 
+APK_PLAY = os.environ.get('APK_PLAY', '/tmp/apks/play.apk')
+
+
+def play_denemesi(w, h):
+    """U8: Play surumu (erisilebilirlik kaynagi): MediaProjection izni OLMADAN simge geliyor mu, cokme yok mu."""
+    E.log('\n########## U8: PLAY (erisilebilirlik kaynagi) ##########')
+    if not os.path.exists(APK_PLAY):
+        E.log('  [bilgi] play APK yok, atlandi')
+        return
+    E.adb('shell', 'am', 'force-stop', PKG)
+    E.adb('uninstall', PKG)
+    E.log(E.adb('install', '-r', APK_PLAY, timeout=180))
+    E.sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
+    E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
+    E.sh('settings put secure enabled_accessibility_services %s/com.renkayirt.oyun.RenkErisimService' % PKG)
+    E.sh('settings put secure accessibility_enabled 1')
+    time.sleep(5)
+    E.log('  [bilgi] erisilebilirlik: %s' % E.sh('settings get secure enabled_accessibility_services').strip())
+    disp = E.display_info()
+    mask = E.hud_mask(disp)
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    base = E.grab()
+    E.adb('logcat', '-c')
+    E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t.startswith('2. Başlat (erişilebilirlik)'))
+    check('U8 Play: "2. Baslat (erisilebilirlik)" dugmesi', node is not None)
+    if node is None:
+        node2 = find_visible(w, h, lambda t: t.startswith('2. Erişilebilirliği aç'))
+        E.log('  [bilgi] servis bagli degil gibi (dugme: %s)' % (None if node2 is None else 'Erisilebilirligi ac'))
+        return
+    tap_node(node)
+    time.sleep(3)
+    check('U8 Play: servis basladi (izin penceresi olmadan)', E.service_up())
+    H.sahne_resim(ad)
+    t0 = time.time()
+    ilk = None
+    last = None
+    while time.time() - t0 < 30:
+        f = E.grab()
+        if f is None:
+            continue
+        last = f
+        if ilk is None and base is not None and E.nblobs(E.cellmap(f, base, mask)) >= 3:
+            ilk = round(time.time() - t0, 1)
+        time.sleep(1.3)
+    blobs = E.nblobs(E.cellmap(last, base, mask)) if (last is not None and base is not None) else None
+    E.log('  [bilgi] U8 ilk simge: %s sn; 30 sn sonunda simge (blob): %s' % (ilk, blobs))
+    check('U8 Play: simge geldi (erisilebilirlik kaynagi)', ilk is not None, 'ilk=%s blob=%s' % (ilk, blobs))
+    check('U8 Play: servis hala calisiyor', E.service_up())
+    crash_free('U8')
+    E.adb('shell', 'am', 'force-stop', PKG)
+    E.sh('settings put secure enabled_accessibility_services null')
+
+
 def main():
     w, h = (int(v) for v in BOYUT.split('x'))
     E.log('=== ARAYUZ DENEMESI: boyut=%s yogunluk=%d ===' % (BOYUT, YOGUNLUK))
@@ -450,7 +507,7 @@ def main():
     E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
     E.sh('appops set %s PROJECT_MEDIA allow' % PKG)
     E.adb('logcat', '-c')
-    for adim in (ui_denemesi, servis_denemesi, deney_denemesi):
+    for adim in (ui_denemesi, servis_denemesi, deney_denemesi, play_denemesi):
         try:
             adim(w, h)
         except Exception:  # noqa

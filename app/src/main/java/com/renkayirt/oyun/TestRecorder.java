@@ -94,6 +94,28 @@ final class TestRecorder {
     }
 
     /** Bu karenin tamamini (ust satirlar dahil) kendi tamponuna kopyalar; ayni karenin taramasindan sonra commit cagrilir. */
+    /** Erisilebilirlik kaynagi: hazir ARGB kareyi kopyalar. */
+    void grabPixels(int[] src, int cw, int ch) {
+        if (dead) return;
+        try {
+            if (w != cw || h != ch) {
+                w = cw;
+                h = ch;
+                Arrays.fill(ring, null);
+                filled = 0;
+            }
+            int[] a = ring[slot];
+            if (a == null) {
+                a = new int[cw * ch];
+                ring[slot] = a;
+            }
+            System.arraycopy(src, 0, a, 0, cw * ch);
+            grabbed = true;
+        } catch (Throwable t) {
+            dead = true;
+        }
+    }
+
     void grab(IntBuffer ib, int rowInts, int cw, int ch, int[] rowBuf) {
         if (dead) return;
         try {

@@ -53,6 +53,9 @@ jobs:
           mkdir -p /tmp/deney && git archive HEAD | tar -x -C /tmp/deney
           (cd /tmp/deney && python3 tools/deney/hazirla.py && gradle assembleDebug --no-daemon)
           cp /tmp/deney/app/build/outputs/apk/debug/*.apk /tmp/apks/deney.apk
+          mkdir -p /tmp/playb && git archive HEAD | tar -x -C /tmp/playb
+          (cd /tmp/playb && python3 tools/play/hazirla.py && gradle assembleDebug --no-daemon -q)
+          cp /tmp/playb/app/build/outputs/apk/debug/*.apk /tmp/apks/play.apk
           ls -la /tmp/apks
           git log --oneline -1
 

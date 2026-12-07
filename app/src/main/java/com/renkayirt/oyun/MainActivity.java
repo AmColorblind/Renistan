@@ -314,7 +314,40 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
             }
         });
-        button(root, "2. Başlat (ekran yakalama izni sorulur, TÜM EKRAN seç)", new View.OnClickListener() {
+        // Play surumu: erisilebilirlik ile baslat (izin bir kez; her seferinde ekran yakalama izni sorulmaz; simge katmani
+        // goruntude olmadigi icin etiket kendini olcmez). GitHub APK'sinda bu bolum yok (servis derlenmez).
+        if (ErisimKoprusu.built()) {
+            final boolean on = ErisimKoprusu.provider != null;
+            note(root, "Önerilen: erişilebilirlik ile çalıştır. İzin bir kez verilir. Ekran görüntüsü yalnız telefonda "
+                    + "işlenir; hiçbir şey kaydedilmez ya da gönderilmez (uygulamanın internet izni yok). Saniyede en fazla "
+                    + "3 tarama: fotoğraf, oyun ve uygulamalar için yeterli; hızlı video için aşağıdaki ekran yakalamayı kullan.");
+            button(root, on ? "2. Başlat (erişilebilirlik)" : "2. Erişilebilirliği aç (bir kez): RenkAyırt renk etiketleri",
+                    new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (!Settings.canDrawOverlays(MainActivity.this)) {
+                        Toast.makeText(MainActivity.this, "Önce 1. adımdaki izni ver", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (ErisimKoprusu.provider == null) {
+                        Toast.makeText(MainActivity.this, "Listeden \"RenkAyırt renk etiketleri\"ni aç, sonra buraya dön",
+                                Toast.LENGTH_LONG).show();
+                        try {
+                            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        } catch (Exception e) {
+                            Toast.makeText(MainActivity.this, "Ayarlar → Erişilebilirlik bölümünü aç", Toast.LENGTH_LONG).show();
+                        }
+                        return;
+                    }
+                    Intent i = new Intent(MainActivity.this, CaptureService.class);
+                    i.setAction(CaptureService.ACTION_ERISIM);
+                    startService(i);
+                    moveTaskToBack(true);
+                }
+            });
+        }
+        button(root, ErisimKoprusu.built() ? "Ya da: ekran yakalama ile başlat (hızlı, her seferinde izin sorar)"
+                : "2. Başlat (ekran yakalama izni sorulur, TÜM EKRAN seç)", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!Settings.canDrawOverlays(MainActivity.this)) {

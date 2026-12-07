@@ -69,6 +69,8 @@ final class PhotoDetector {
     private final int[] cnt = new int[64];
     private final float[] rect = new float[4];
     private final float[] ign = new float[4];               // kendi dugmemiz: bu dikdortgen okunmaz
+    // Gecerli alan (erisilebilirlik kaynagi: yalniz on plandaki uygulama penceresi goruntude var; disi okunmaz)
+    private final float[] valid = {-1e9f, -1e9f, 1e9f, 1e9f};
     private float[] discs = new float[0];
     private int nDisc = 0;
     private int badge = 0;
@@ -137,6 +139,19 @@ final class PhotoDetector {
     }
 
     /** Okunmayacak dikdortgen (kucuk olcekte; kendi yuzen dugmemiz ve olcum yazisi). Bos dikdortgen = yok. */
+    /** Yalniz bu dikdortgenin icindeki kareler okunur (kucuk olcek). x1 <= x0 ise sinir yok. */
+    void setValidArea(int x0, int y0, int x1, int y1) {
+        if (x1 <= x0 || y1 <= y0) {
+            valid[0] = valid[1] = -1e9f;
+            valid[2] = valid[3] = 1e9f;
+        } else {
+            valid[0] = x0;
+            valid[1] = y0;
+            valid[2] = x1;
+            valid[3] = y1;
+        }
+    }
+
     void setIgnoreRect(int x0, int y0, int x1, int y1) {
         if (x1 <= x0 || y1 <= y0) {
             ign[0] = ign[1] = ign[2] = ign[3] = 0f;
@@ -294,6 +309,7 @@ final class PhotoDetector {
 
     /** Karenin merkezi rozetin ya da yuzen dugmenin altinda mi? */
     private boolean masked(float cx, float cy) {
+        if (cx < valid[0] || cx >= valid[2] || cy < valid[1] || cy >= valid[3]) return true;
         if (cx >= rect[0] && cx < rect[2] && cy >= rect[1] && cy < rect[3]) return true;
         return cx >= ign[0] && cx < ign[2] && cy >= ign[1] && cy < ign[3];
     }
