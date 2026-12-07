@@ -311,7 +311,8 @@ def start_capture(disp):
             time.sleep(2.0)
             continue
         # d) uygulamanin kendi ekrani
-        mb = [n for n in ns if n['pkg'] == PKG and n['text'].startswith('2. Ba')]
+        # '2. Baslat' (Turkce) ya da '2. Start' (Ingilizce: emulator dili; ayar dil=1 yazilamadiysa)
+        mb = [n for n in ns if n['pkg'] == PKG and (n['text'].startswith('2. Ba') or n['text'].startswith('2. Start'))]
         if mb and taps_main < 4:
             log('  "2. Baslat" dugmesine dokun (%d)' % (taps_main + 1))
             tap(*center(mb[0]))
@@ -575,6 +576,7 @@ def ilk_ayar(pkg=None):
     sh('chmod 644 /data/local/tmp/ayar_ilk.xml')
     sh('run-as %s mkdir -p shared_prefs' % pkg)
     sh('run-as %s cp /data/local/tmp/ayar_ilk.xml shared_prefs/ayar.xml' % pkg)
+    log('  ilk ayar: %s' % sh('run-as %s cat shared_prefs/ayar.xml' % pkg).strip().replace('\n', ' ')[:200])
 
 
 def cold_start(label, apk, disp):
