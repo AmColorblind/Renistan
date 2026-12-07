@@ -362,6 +362,77 @@ def servis_denemesi(w, h):
     E.adb('shell', 'am', 'force-stop', PKG)
 
 
+def yatay_nisan_denemesi(w, h):
+    """U9: yatay ekran (donunce yakalama yeniden kurulur, etiketler gelir, cokme yok) ve nisangah (acilir, suruklenir,
+    X ile kapanir, cokme yok). Test kaydi U6'dan acik: log.txt satirlarindaki kare boyutu yatayi gosterir."""
+    E.log('\n########## U9: YATAY EKRAN + NISANGAH ##########')
+    disp = E.display_info()
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad)
+    time.sleep(2.5)
+    E.adb('logcat', '-c')
+    ok = E.start_capture(disp)
+    check('U9 servis basladi', ok)
+    if not ok:
+        return
+    H.sahne_resim(ad)
+    time.sleep(6)
+    kd = '/sdcard/Android/data/%s/files/kayit' % PKG
+    # sahne uygulamasi dikeye kilitli olabilir: ekran uygulamanin yon istegini yok saysin (Android 12+)
+    E.sh('wm set-ignore-orientation-request true')
+    E.sh('settings put system accelerometer_rotation 0')
+    E.sh('settings put system user_rotation 1')
+    time.sleep(10)
+    E.log('  [bilgi] yon: %s | %s' % (E.sh('wm size').strip().replace('\n', ' '),
+                                      E.sh('dumpsys input | grep -m1 -i "SurfaceOrientation"').strip()))
+    yat = E.grab()
+    E.emit_image('u9_yatay', yat, scale=2)
+    check('U9 yatay: servis calisiyor', E.service_up())
+    log = E.sh('cat %s/log.txt' % kd)
+    satir = [l for l in log.splitlines() if re.match(r'k\d+\w\.png (\d+)x(\d+)', l)]
+    yatay = [l for l in satir if int(re.match(r'k\d+\w\.png (\d+)x(\d+)', l).group(1)) > int(re.match(r'k\d+\w\.png (\d+)x(\d+)', l).group(2))]
+    etiketli = [l for l in yatay if re.search(r'ogeler=\S', l)]
+    E.log('  [bilgi] kayit satiri=%d yatay=%d etiketli yatay=%d; son: %s' % (len(satir), len(yatay), len(etiketli),
+                                                                       (yatay[-1][:220] if yatay else '-')))
+    check('U9 yatay kare (genislik > yukseklik)', len(yatay) >= 1, '%d satir' % len(satir))
+    check('U9 yatayda etiket bulundu', len(etiketli) >= 1)
+    E.sh('settings put system user_rotation 0')
+    E.sh('wm set-ignore-orientation-request false')
+    time.sleep(6)
+    check('U9 dikeye donus: servis calisiyor', E.service_up())
+    crash_free('U9 yatay')
+    # nisangah: ayar ekranindaki dugmenin yaptigi gibi servise NISAN istegi
+    E.adb('logcat', '-c')
+    E.sh('am startservice -n %s/.CaptureService -a com.renkayirt.oyun.NISAN' % PKG)
+    time.sleep(4)
+    f1 = E.grab()
+    E.emit_image('u9_nisan', f1, scale=2)
+    dw, dh, dpi = disp
+    dp = dpi / 160.0
+    cx, cy = dw / 2.0, dh * 0.55
+    E.sh('input swipe %d %d %d %d 600' % (cx, cy, cx + 120 * dp, cy - 60 * dp))
+    time.sleep(3)
+    f2 = E.grab()
+    E.emit_image('u9_nisan_tasindi', f2, scale=2)
+    check('U9 nisangah: servis calisiyor', E.service_up())
+    win = E.sh('dumpsys window windows | grep -c "%s"' % PKG).strip()
+    E.log('  [bilgi] %s pencere sayisi (dumpsys): %s' % (PKG, win))
+    # kapat: buyutecin sag ust kosesindeki X (arti duzende loupe ustte): arti + (50dp, -212dp)
+    nx, ny = cx + 120 * dp, cy - 60 * dp
+    E.tap(int(nx + 50 * dp), int(ny - 212 * dp))
+    time.sleep(3)
+    f3 = E.grab()
+    E.emit_image('u9_nisan_kapali', f3, scale=2)
+    if f2 is not None and f3 is not None:
+        import numpy as np
+        fark = float(np.mean(np.abs(f2.astype(int) - f3.astype(int)) > 30))
+        E.log('  [bilgi] nisangah kapaninca ekran farki: %%%.1f' % (fark * 100))
+        check('U9 nisangah kapandi (ekran degisti)', fark > 0.01, '%%%.2f' % (fark * 100))
+    check('U9 nisangah kapandi: servis calisiyor', E.service_up())
+    crash_free('U9 nisangah')
+    E.adb('shell', 'am', 'force-stop', PKG)
+
+
 APK_DENEY = os.environ.get('APK_DENEY', '/tmp/apks/deney.apk')
 DPKG = 'com.renkayirt.oyun.deney'
 
@@ -528,7 +599,7 @@ def main():
     E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
     E.sh('appops set %s PROJECT_MEDIA allow' % PKG)
     E.adb('logcat', '-c')
-    for adim in (ui_denemesi, servis_denemesi, deney_denemesi, play_denemesi):
+    for adim in (ui_denemesi, servis_denemesi, yatay_nisan_denemesi, deney_denemesi, play_denemesi):
         try:
             adim(w, h)
         except Exception:  # noqa
