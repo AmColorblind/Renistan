@@ -375,31 +375,6 @@ public class MainActivity extends Activity {
             sHint.setTextColor(0xFFB0B0B0);
         }
 
-        // Nisangah: kucuk bir yerin rengi (surüklenebilir arti + buyutec). Etiketler calisirken acilir.
-        button(root, t("Nişangâh: küçük bir yerin rengini öğren", "Crosshair: find the color of a small spot"),
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        if (!CaptureService.running) {
-                            Toast.makeText(MainActivity.this, t("Önce 2. adımla başlat", "Start with step 2 first"),
-                                    Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        Intent i = new Intent(MainActivity.this, CaptureService.class);
-                        i.setAction(CaptureService.ACTION_NISAN);
-                        startService(i);
-                        moveTaskToBack(true);
-                    }
-                });
-        new Info(root, t("Etiket sığmayan küçük yerler için.", "For small spots where a label does not fit."),
-                t("Ekranın ortasında bir artı ve büyüteç çıkar. Artıyı parmağınla sürükle; büyüteç parmağının altında "
-                                + "kalan yeri büyütüp gösterir, altında artının üstündeki rengin adı ve kodu yazar. "
-                                + "Nişangâh açıkken renk etiketleri gizlenir. Kapatmak için büyütecin köşesindeki ✕'e dokun.",
-                        "A crosshair and a magnifier appear in the middle of the screen. Drag the crosshair with your "
-                                + "finger; the magnifier shows the spot under your finger enlarged, with the color name and "
-                                + "code below it. Color labels are hidden while the crosshair is open. Tap the ✕ on the "
-                                + "magnifier to close it."));
-
         button(root, t("1. Diğer uygulamaların üstünde gösterme iznini ver", "1. Allow display over other apps"),
                 new View.OnClickListener() {
                     @Override
@@ -484,6 +459,31 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, t("Durduruldu", "Stopped"), Toast.LENGTH_SHORT).show();
             }
         });
+
+        // Nisangah: kucuk bir yerin rengi (surüklenebilir arti + buyutec). Etiketler calisirken acilir.
+        button(root, t("Nişangâh: küçük bir yerin rengini öğren", "Crosshair: find the color of a small spot"),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (!CaptureService.running) {
+                            Toast.makeText(MainActivity.this, t("Önce 2. adımla başlat", "Start with step 2 first"),
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        Intent i = new Intent(MainActivity.this, CaptureService.class);
+                        i.setAction(CaptureService.ACTION_NISAN);
+                        startService(i);
+                        moveTaskToBack(true);
+                    }
+                });
+        new Info(root, t("Etiket sığmayan küçük yerler için.", "For small spots where a label does not fit."),
+                t("Ekranın ortasında bir artı ve büyüteç çıkar. Artıyı parmağınla sürükle; büyüteç parmağının altında "
+                                + "kalan yeri büyütüp gösterir, altında artının üstündeki rengin adı ve kodu yazar. "
+                                + "Nişangâh açıkken renk etiketleri gizlenir. Kapatmak için büyütecin köşesindeki ✕'e dokun.",
+                        "A crosshair and a magnifier appear in the middle of the screen. Drag the crosshair with your "
+                                + "finger; the magnifier shows the spot under your finger enlarged, with the color name and "
+                                + "code below it. Color labels are hidden while the crosshair is open. Tap the ✕ on the "
+                                + "magnifier to close it."));
 
         // Dil / Language: telefona gore (varsayilan), Turkce, English. Degisince ekran yeniden kurulur.
         label(root, "Dil / Language", 18, true);
