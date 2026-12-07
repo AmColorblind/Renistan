@@ -45,6 +45,7 @@ final class NisanView extends View {
     private volatile int[] zoom;      // ZN x ZN ARGB (null: henuz kare yok)
     private volatile int cls;         // 0: okunamadi
     private boolean flip;             // true: arti ustte, buyutec altta
+    private float crossX = -1f;       // artinin pencere icindeki x'i (-1: orta). Kenarda pencere ekranda kalir, arti kayar.
     private float downX, downY, lastX, lastY;
     private boolean onClose;
     private long downAt;
@@ -65,9 +66,17 @@ final class NisanView extends View {
         return Math.round(H_DP * d);
     }
 
-    /** Arti merkezinin pencere icindeki yeri (px). */
+    /** Arti merkezinin pencere icindeki yeri (px). Buyutec hep pencerenin ortasinda; ekran kenarinda pencere ekranda
+     *  kalir, arti pencere icinde yana kayar (buyutec ekranin disina tasmasin). */
     float crossOffX() {
-        return widthPx() / 2f;
+        return crossX >= 0f ? crossX : widthPx() / 2f;
+    }
+
+    void setCrossX(float x) {
+        if (x != crossX) {
+            crossX = x;
+            invalidate();
+        }
     }
 
     float crossOffY(boolean flipped) {
@@ -100,7 +109,8 @@ final class NisanView extends View {
     @Override
     protected void onDraw(Canvas c) {
         float w = getWidth();
-        float cx = crossOffX();
+        float cx = w / 2f;               // buyutec ve yazi ortada
+        float ax = crossOffX();          // arti
         float cy = crossOffY(flip);
         float lr = LOUPE_R_DP * d;
         float ly = flip ? getHeight() - (lr + 6f * d) : lr + 6f * d;
@@ -185,16 +195,16 @@ final class NisanView extends View {
         for (int pass = 0; pass < 2; pass++) {
             p.setStrokeWidth(pass == 0 ? 6f * d : 2.6f * d);
             p.setColor(pass == 0 ? 0xFF000000 : 0xFFFFFFFF);
-            c.drawLine(cx - a, cy, cx - g, cy, p);
-            c.drawLine(cx + g, cy, cx + a, cy, p);
-            c.drawLine(cx, cy - a, cx, cy - g, p);
-            c.drawLine(cx, cy + g, cx, cy + a, p);
+            c.drawLine(ax - a, cy, ax - g, cy, p);
+            c.drawLine(ax + g, cy, ax + a, cy, p);
+            c.drawLine(ax, cy - a, ax, cy - g, p);
+            c.drawLine(ax, cy + g, ax, cy + a, p);
         }
         p.setStrokeCap(Paint.Cap.BUTT);
         // tutma halkasi: parmakla tutulacak yer (artinin cevresi)
         p.setStrokeWidth(1.5f * d);
         p.setColor(0x90FFFFFF);
-        c.drawCircle(cx, cy, a + 6f * d, p);
+        c.drawCircle(ax, cy, a + 6f * d, p);
     }
 
     @Override
@@ -203,7 +213,7 @@ final class NisanView extends View {
         float ly = flip ? getHeight() - (lr + 6f * d) : lr + 6f * d;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                float xx = crossOffX() + lr * 0.78f, xy = ly - lr * 0.78f;
+                float xx = getWidth() / 2f + lr * 0.78f, xy = ly - lr * 0.78f;
                 onClose = Math.hypot(e.getX() - xx, e.getY() - xy) < 22f * d;
                 downX = lastX = e.getRawX();
                 downY = lastY = e.getRawY();

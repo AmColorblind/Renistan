@@ -413,8 +413,11 @@ def yatay_nisan_denemesi(w, h):
     f2 = E.grab()
     E.emit_image('u9_nisan_tasindi', f2, scale=2)
     check('U9 nisangah: servis calisiyor', E.service_up())
-    # kapat: buyutecin sag ust kosesindeki X: arti + (50dp, -212dp) (arti altta duzeni)
-    E.tap(int(nx + 50 * dp), int(ny - 212 * dp))
+    # kapat: buyutecin sag ust kosesindeki X (arti altta duzeni): buyutec pencerenin ortasinda, pencere ekranda tutulur
+    # (genislik 176 dp); X = buyutec merkezi + (50dp, -50dp), buyutec merkezi artinin 162 dp ustunde
+    ww = 176 * dp
+    wx = max(0.0, min(dw - ww, nx - ww / 2.0))
+    E.tap(int(wx + ww / 2.0 + 50 * dp), int(ny - 212 * dp))
     time.sleep(3)
     f3 = E.grab()
     E.emit_image('u9_nisan_kapali', f3, scale=2)

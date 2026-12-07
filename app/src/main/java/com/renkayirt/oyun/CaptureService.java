@@ -506,7 +506,10 @@ public class CaptureService extends Service implements NisanView.Host {
                     nisanY = realH * 0.55f;
                     boolean f = NisanView.wantFlip(nisanY, getResources().getDisplayMetrics().density);
                     nisan.setFlip(f);
-                    nisanParams.x = Math.round(nisanX - nisan.crossOffX());
+                    int ww = nisan.widthPx();
+                    int wx = Math.max(0, Math.min(Math.max(0, realW - ww), Math.round(nisanX - ww / 2f)));
+                    nisan.setCrossX(nisanX - wx);
+                    nisanParams.x = wx;
                     nisanParams.y = Math.round(nisanY - nisan.crossOffY(f));
                     try {
                         wm.addView(nisan, nisanParams);
@@ -548,7 +551,11 @@ public class CaptureService extends Service implements NisanView.Host {
         nisanY = y;
         boolean f = NisanView.wantFlip(y, getResources().getDisplayMetrics().density);
         nisan.setFlip(f);
-        nisanParams.x = Math.round(x - nisan.crossOffX());
+        int ww = nisan.widthPx();
+        int wx = Math.round(x - ww / 2f);
+        wx = Math.max(0, Math.min(Math.max(0, realW - ww), wx)); // pencere (buyutec) ekranda kalsin
+        nisan.setCrossX(x - wx);
+        nisanParams.x = wx;
         nisanParams.y = Math.round(y - nisan.crossOffY(f));
         try {
             wm.updateViewLayout(nisan, nisanParams);
