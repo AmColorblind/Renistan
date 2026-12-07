@@ -18,6 +18,9 @@ final class OverlayView extends View {
     private volatile float sizeF = 1f;
     private volatile int badge = 0; // Fotograf modu: ekranin cogunu kaplayan rengin sinifi (0 = yok)
     private volatile boolean plate = false; // sari plakali cizim (ayarlarda "Simge zemini")
+    // Etiket alani (yalniz erisilebilirlik + temiz kare): etiketin olctugu alanin yumusak sinir cizgileri (yakalama koordinati)
+    private volatile java.util.List<float[]> areas = null;
+    private final android.graphics.Path areaPath = new android.graphics.Path();
     private volatile boolean measure = false; // "Olcumu goster": her etikete olctugu alanin cercevesi + olculen rengin kutusu
     private volatile int[] measureRgb = null;  // items ile ayni sirada, 0 = olculemedi
     private volatile int scrW = 0; // gercek ekran boyutu (piksel): yakalamanin kapsadigi alan; 0 = bilinmiyor
@@ -45,6 +48,13 @@ final class OverlayView extends View {
     }
 
     /** Olcum gorunumunu ac / kapat; rgb = her ogenin cevresinden olculen renk (items ile ayni sira), update'ten ONCE cagrilir. */
+    /** Etiket alani cizgilerini ayarla (null: cizme) ve yeniden ciz. */
+    void setAreas(java.util.List<float[]> a) {
+        if (a == null && areas == null) return;
+        areas = a;
+        postInvalidate();
+    }
+
     void setMeasure(boolean on, int[] rgb) {
         measure = on;
         measureRgb = rgb;
@@ -77,6 +87,28 @@ final class OverlayView extends View {
             getLocationOnScreen(loc);
             ox = loc[0];
             oy = loc[1];
+        }
+        java.util.List<float[]> ar = areas;
+        if (ar != null && !ar.isEmpty()) {
+            // once siyah kalin, ustune sari ince: her zeminde gorunsun; etiketlerin altinda kalir
+            float d = getResources().getDisplayMetrics().density;
+            areaPath.reset();
+            for (float[] l : ar) {
+                if (l.length < 6) continue;
+                areaPath.moveTo(l[0] * sx - ox, l[1] * sy - oy);
+                for (int k = 2; k < l.length; k += 2) areaPath.lineTo(l[k] * sx - ox, l[k + 1] * sy - oy);
+                areaPath.close();
+            }
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(0xFF000000);
+            paint.setStrokeWidth(3.5f * d);
+            canvas.drawPath(areaPath, paint);
+            paint.setColor(0xFFFFE600);
+            paint.setStrokeWidth(1.6f * d);
+            canvas.drawPath(areaPath, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
         for (Detector.Item it : list) {
             float r = Detector.symbolRadius(it, sizeF) * sx;

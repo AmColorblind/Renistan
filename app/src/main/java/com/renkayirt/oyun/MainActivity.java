@@ -208,8 +208,8 @@ public class MainActivity extends Activity {
         head.setTextSize(13);
         head.setText(snap.photo
                 ? "Uygulamanın gördüğü ekran (" + snap.items.size() + " etiket). Sarı çizgi: etiketin ölçtüğü alanın sınırı; "
-                        + "ince beyaz: etiket konmayan küçük alanlar. Bir etikete dokun: yalnız onun alanı beyaz boyanır. "
-                        + "Tekrar dokun: hepsi."
+                        + "ince beyaz: etiket konmayan alanlar (çok küçük ya da sınır dolu: etiket onları kapatırdı). "
+                        + "Bir etikete dokun: yalnız onun alanı beyaz boyanır. Tekrar dokun: hepsi."
                 : "Uygulamanın gördüğü ekran (" + snap.items.size() + " etiket). Sarı kutu: etiketin ölçtüğü nesne. "
                         + "Bir etikete dokun: yalnız o. Tekrar dokun: hepsi.");
         box.addView(head);
@@ -345,6 +345,22 @@ public class MainActivity extends Activity {
                     moveTaskToBack(true);
                 }
             });
+            CheckBox areaBox = new CheckBox(this);
+            areaBox.setText("Etiket alanını göster (sarı çizgi)");
+            areaBox.setTextColor(0xFFFFFFFF);
+            areaBox.setChecked(prefs.getBoolean("alan", true));
+            areaBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton b, boolean on) {
+                    prefs.edit().putBoolean("alan", on).apply();
+                }
+            });
+            root.addView(areaBox);
+            new Info(root, "Etiket alanı ne gösterir?",
+                    "Her etiketin ölçtüğü alanın sınırını sarı-siyah ince bir çizgiyle çizer; çizgi algılanan alanın "
+                    + "kendi biçimini izler. Yalnız erişilebilirlik ile ve Android 14 ve üstünde çalışır: bu yolda "
+                    + "çizgiler uygulamanın gördüğü görüntüye girmez, ölçümü bozmaz. Ekran yakalama ile başlatınca "
+                    + "çizilmez (orada yüzen düğmeye uzun basıp \"ölçümü göster\"i kullan). Ayar anında geçerli olur.");
         }
         button(root, ErisimKoprusu.built() ? "Ya da: ekran yakalama ile başlat (hızlı, her seferinde izin sorar)"
                 : "2. Başlat (ekran yakalama izni sorulur, TÜM EKRAN seç)", new View.OnClickListener() {
@@ -450,6 +466,19 @@ public class MainActivity extends Activity {
                 "Örneğin \"Sadece Kırmızılar\": yalnız Gül, Somon ve Kırmızı alanlara simge konur, diğer renkler boş kalır. "
                 + "Ekran sadeleşir, \"kırmızılar nerede?\" sorusu tek bakışta cevaplanır, telefon da daha az çizer. "
                 + "Ailelerin üyeleri en alttaki simge listesinde yazar. Ayar anında geçerli olur.");
+
+        // Bozuk sanilmasin: hangi renkler neden etiketlenmez (7 Aralik, Hasan)
+        new Info(root, "Bazı renkler neden etiketlenmez?",
+                "• Etiket, rengin yeterince büyük tek parça olduğu yere konur. Yaklaşık 2 milimetreden küçük renk "
+                + "parçaları (küçük uygulama simgelerinin içi, ince yazılar, çizgiler) etiketlenmez: etiket onları "
+                + "tamamen kapatırdı. Fotoğrafı iki parmakla büyütünce etiketler gelir.\n"
+                + "• Siyah ve gri için ekranda en fazla 2 etiket konur (kalabalık olmasın).\n"
+                + "• Yoğunluk (Az / Orta / Çok) ekrandaki en fazla etiket sayısıdır: 12 / 40 / 120.\n"
+                + "• Renk avcısı açıksa yalnız seçilen aile gösterilir; yüzen düğmede ailenin kısaltması yazar.\n"
+                + "• Ekran hızla değişirken etiketler kısa süre kaybolur, ekran durunca yeniden gelir.\n"
+                + "• Basit mod yalnız net, düz renkli nesneleri etiketler; fotoğraf ve videoda Karmaşık modu seç.\n"
+                + "• Bir etiketin ekranda hangi alanı ölçtüğünü görmek için yüzen düğmeye uzun bas, en üstteki "
+                + "\"ölçümü göster\"e dokun.");
 
         // Mod: Basit (net, düz renkler) ya da Karmaşık (iç içe renkler, video). Yoğunluk ve hız yalnız Karmaşık'ta görünür;
         // Basit'in hızı sabittir (CaptureService.GAP_BASE_MS).

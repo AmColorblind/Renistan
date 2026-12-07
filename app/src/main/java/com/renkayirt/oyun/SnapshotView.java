@@ -71,7 +71,7 @@ final class SnapshotView extends View {
         c.restore();
 
         if (s.photo) {
-            // etiketi olan alanlar
+            // etiketi olan alanlar (secim varsa yalniz secili)
             Set<Integer> tagged = new HashSet<Integer>();
             for (int i = 0; i < s.items.size(); i++) {
                 if (sel >= 0 && i != sel) continue;
@@ -79,56 +79,45 @@ final class SnapshotView extends View {
                 int r = s.regionAt(it.x, it.y);
                 if (r >= 0) tagged.add(r);
             }
-            float cs = s.cell * sc;
+            Set<Integer> others = new HashSet<Integer>();
+            for (int v : s.lab) if (v >= 0 && !tagged.contains(v)) others.add(v);
+            // yumusak sinir cizgileri (kose kose degil; algilanan alanin bicimi)
+            java.util.List<float[]> tl = AlanCizgisi.contours(s.lab, s.gw, s.gh, s.y0, s.cell, toArray(tagged), 2);
+            java.util.List<float[]> ol = AlanCizgisi.contours(s.lab, s.gw, s.gh, s.y0, s.cell, toArray(others), 1);
+            android.graphics.Path tp = path(tl, sc, ox, oy), op = path(ol, sc, ox, oy);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStrokeCap(Paint.Cap.ROUND);
             if (sel >= 0) {
-                // secili etiketin alani: yari saydam beyaz boya (renk korune de belli olsun)
+                // secili etiketin alani: yari saydam beyaz (delikler bos kalir)
+                tp.setFillType(android.graphics.Path.FillType.EVEN_ODD);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(0x80FFFFFF);
-                for (int j = 0; j < s.gh; j++) {
-                    for (int i = 0; i < s.gw; i++) {
-                        int r = s.lab[j * s.gw + i];
-                        if (r >= 0 && tagged.contains(r)) {
-                            float x0 = ox + i * cs, y0 = oy + (s.y0 + j * s.cell) * sc;
-                            c.drawRect(x0, y0, x0 + cs, y0 + cs, paint);
-                        }
-                    }
-                }
+                c.drawPath(tp, paint);
             }
-            // once ince beyaz: tum alan sinirlari; sonra kalin sari: etiketli alanlarin sinirlari
-            for (int pass = 0; pass < 3; pass++) {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeCap(Paint.Cap.SQUARE);
-                if (pass == 0) { paint.setColor(0x70FFFFFF); paint.setStrokeWidth(Math.max(1f, sc * 0.4f)); }
-                else if (pass == 1) { paint.setColor(0xFF000000); paint.setStrokeWidth(Math.max(3f, sc * 1.6f)); }
-                else { paint.setColor(0xFFFFE600); paint.setStrokeWidth(Math.max(1.5f, sc * 0.8f)); }
-                for (int j = 0; j < s.gh; j++) {
-                    for (int i = 0; i < s.gw; i++) {
-                        int k = j * s.gw + i;
-                        int a = s.lab[k];
-                        float x0 = ox + i * cs, y0 = oy + (s.y0 + j * s.cell) * sc;
-                        if (i + 1 < s.gw) {
-                            int b = s.lab[k + 1];
-                            if (a != b && want(pass, a, b, tagged)) c.drawLine(x0 + cs, y0, x0 + cs, y0 + cs, paint);
-                        }
-                        if (j + 1 < s.gh) {
-                            int b = s.lab[k + s.gw];
-                            if (a != b && want(pass, a, b, tagged)) c.drawLine(x0, y0 + cs, x0 + cs, y0 + cs, paint);
-                        }
-                    }
-                }
-            }
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(0x70FFFFFF);
+            paint.setStrokeWidth(Math.max(1f, sc * 0.4f));
+            c.drawPath(op, paint);
+            paint.setColor(0xFF000000);
+            paint.setStrokeWidth(Math.max(3f, sc * 1.6f));
+            c.drawPath(tp, paint);
+            paint.setColor(0xFFFFE600);
+            paint.setStrokeWidth(Math.max(1.5f, sc * 0.8f));
+            c.drawPath(tp, paint);
         } else {
             // Basit mod: alan haritasi yok; etiketin olctugu nesnenin kutusu
             for (int pass = 0; pass < 2; pass++) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setColor(pass == 0 ? 0xFF000000 : 0xFFFFE600);
                 paint.setStrokeWidth(pass == 0 ? Math.max(3f, sc * 1.6f) : Math.max(1.5f, sc * 0.8f));
+                java.util.List<float[]> bl = new java.util.ArrayList<float[]>();
                 for (int i = 0; i < s.items.size(); i++) {
                     if (sel >= 0 && i != sel) continue;
                     Detector.Item it = s.items.get(i);
-                    c.drawRect(ox + (it.x - it.w / 2f) * sc, oy + (it.y - it.h / 2f) * sc,
-                            ox + (it.x + it.w / 2f) * sc, oy + (it.y + it.h / 2f) * sc, paint);
+                    bl.add(AlanCizgisi.roundedBox(it.x, it.y, it.w, it.h));
                 }
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                c.drawPath(path(bl, sc, ox, oy), paint);
             }
         }
         paint.setStyle(Paint.Style.FILL);
@@ -138,9 +127,22 @@ final class SnapshotView extends View {
         }
     }
 
-    private static boolean want(int pass, int a, int b, Set<Integer> tagged) {
-        boolean t = (a >= 0 && tagged.contains(a)) || (b >= 0 && tagged.contains(b));
-        return pass == 0 ? !t : t;
+    private static int[] toArray(Set<Integer> set) {
+        int[] a = new int[set.size()];
+        int k = 0;
+        for (int v : set) a[k++] = v;
+        return a;
+    }
+
+    private static android.graphics.Path path(java.util.List<float[]> loops, float sc, float ox, float oy) {
+        android.graphics.Path p = new android.graphics.Path();
+        for (float[] l : loops) {
+            if (l.length < 6) continue;
+            p.moveTo(ox + l[0] * sc, oy + l[1] * sc);
+            for (int k = 2; k < l.length; k += 2) p.lineTo(ox + l[k] * sc, oy + l[k + 1] * sc);
+            p.close();
+        }
+        return p;
     }
 
     /** PNG olarak Indirilenler'e kaydeder (Android 10+). Dosya adini, olmazsa null dondurur. */

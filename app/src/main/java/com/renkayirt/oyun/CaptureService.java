@@ -113,6 +113,7 @@ public class CaptureService extends Service {
     private boolean erisimBusy;      // istek yolda
     private long erisimLastReq;
     private int erisimFails;
+    private boolean erisimClean;     // son erisilebilirlik karesinde bizim katman yok mu (Android 14+ pencere goruntusu)
     private volatile boolean symbolsOn = true;
     private volatile float[] discsA = new float[0];
     private volatile float[] discsB = new float[0];
@@ -335,6 +336,7 @@ public class CaptureService extends Service {
                                         return;
                                     }
                                     erisimFails = 0;
+                                    erisimClean = clean;
                                     photoDetector.setValidArea(vx0, vy0, vx1, vy1);
                                     processCommon(null, argb);
                                 }
@@ -1018,6 +1020,35 @@ public class CaptureService extends Service {
                 items = keep;
             }
             statDetNs += System.nanoTime() - td0;
+            // Etiket alani: yalniz temiz karede (erisilebilirlik, Android 14+): cizgiler goruntuye girmez, olcumu bozmaz.
+            // Ekran yakalamada (MediaProjection) cizgiler yakalanip algilamaya karisirdi: orada cizilmez (yerine Snapshot).
+            OverlayView ovA = overlay;
+            if (ovA != null) {
+                if (erisim && erisimClean && prefs.getBoolean("alan", true)) {
+                    java.util.List<float[]> loops = null;
+                    try {
+                        if (photo) {
+                            int[] geo = new int[4];
+                            int[] lab = photoDetector.regionMap(geo);
+                            int[] regs = new int[items.size()];
+                            int n = 0;
+                            for (Detector.Item it : items) {
+                                int ci = (int) (it.x / geo[3]), cj = (int) ((it.y - geo[2]) / geo[3]);
+                                if (ci >= 0 && cj >= 0 && ci < geo[0] && cj < geo[1]) regs[n++] = lab[cj * geo[0] + ci];
+                            }
+                            loops = AlanCizgisi.contours(lab, geo[0], geo[1], geo[2], geo[3], java.util.Arrays.copyOf(regs, n), 2);
+                        } else {
+                            loops = new java.util.ArrayList<float[]>();
+                            for (Detector.Item it : items) loops.add(AlanCizgisi.roundedBox(it.x, it.y, it.w, it.h));
+                        }
+                    } catch (Throwable t) {
+                        loops = null;
+                    }
+                    ovA.setAreas(loops);
+                } else {
+                    ovA.setAreas(null);
+                }
+            }
             statScans++;
             clock.endScan(all, now);
             if (saveMode && raw.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
