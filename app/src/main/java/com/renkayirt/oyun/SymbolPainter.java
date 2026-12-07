@@ -23,6 +23,30 @@ final class SymbolPainter {
             "ÇAM", "YEŞ", "LİM", "TKZ", "FUŞ", "KAH",
             "LCV", "LAV", "MEN", "NNE", "KRE", "ŞFT", "GÜL", "EFL", "ZYT", "PTL",
             "PET", "ERK", "BEJ", "SYH", "GRİ"};
+    /** Ingilizce adlar ve 3 harfli kodlar (sira NAMES ile ayni). Ayar "dil" / telefon dili Ingilizceyse bunlar gorunur. */
+    static final String[] NAMES_EN = {"", "White", "Yellow", "Orange", "Salmon (light red)", "Red",
+            "Pink", "Purple", "Blue", "Sky (light blue)", "Forest (dark green)", "Green", "Lime (light green)",
+            "Turquoise", "Magenta (fuchsia)", "Brown",
+            "Navy", "Lavender (light purple)", "Periwinkle (pale blue-purple)", "Mint (pale green)", "Cream", "Peach",
+            "Rose (pale red)", "Mauve (pale purple-pink)", "Olive (dark yellow-green)", "Eggplant (dark purple)",
+            "Teal (dark turquoise)", "Plum (dark magenta)", "Beige", "Black", "Gray"};
+    static final String[] CODES_EN = {"", "WHT", "YEL", "ORG", "SAL", "RED", "PNK", "PUR", "BLU", "SKY",
+            "FOR", "GRN", "LIM", "TRQ", "MAG", "BRN",
+            "NAV", "LAV", "PER", "MNT", "CRM", "PCH", "ROS", "MAU", "OLV", "EGP",
+            "TEA", "PLM", "BEI", "BLK", "GRY"};
+
+    /** Ekranda ve listede gorunen kod (dile gore). Gecersiz sinifta bos. */
+    static String code(int cls) {
+        if (cls < 1 || cls >= CODES.length) return "";
+        return Dil.en ? CODES_EN[cls] : CODES[cls];
+    }
+
+    /** Renk adi (dile gore). */
+    static String name(int cls) {
+        if (cls < 1 || cls >= NAMES.length) return "";
+        return Dil.en ? NAMES_EN[cls] : NAMES[cls];
+    }
+
     /** Her sinifin tipik rengi (RGB): liste icin. PhotoDetector.classOf bu renkleri ayni sinifa koyar. */
     static final int[] REP_COLORS = {0x000000,
             0xFFFFFF, 0xFFDD00, 0xFF8C00, 0xFF786E, 0xE6191E, 0xFFA0FF, 0x8C28C8, 0x1E5AFF, 0x78E6FA,
@@ -61,7 +85,7 @@ final class SymbolPainter {
         sFill = plate ? PLATE_FG : FILL;
         sEdge = plate ? 0 : EDGE;
         boolean number = style == STYLE_NUMBER || cls < 1 || cls >= CODES.length;
-        text(c, number ? String.valueOf(cls) : CODES[cls], cx, cy, r, r * 0.2f, p, plate);
+        text(c, number ? String.valueOf(cls) : code(cls), cx, cy, r, r * 0.2f, p, plate);
     }
 
     private static void plateCircle(Canvas c, float cx, float cy, float rad, Paint p) {

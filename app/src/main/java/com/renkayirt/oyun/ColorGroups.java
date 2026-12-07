@@ -14,6 +14,21 @@ final class ColorGroups {
     /** Yuzen dugmede gosterilen kisa ad (Renk avcisi aciksa "ON" yerine). */
     static final String[] SHORT = {"KRM", "TUR", "SAR", "YEŞ", "TKZ", "MAV", "MOR", "PEM", "KAH", "BGS"};
 
+    static final String[] TITLES_EN = {
+            "Reds", "Oranges", "Yellows", "Greens", "Turquoises",
+            "Blues", "Purples", "Pinks", "Browns", "White, gray, black"};
+    static final String[] SHORT_EN = {"RED", "ORG", "YEL", "GRN", "TRQ", "BLU", "PUR", "PNK", "BRN", "WGB"};
+
+    /** Aile adi (dile gore). */
+    static String family(int f) {
+        return Dil.en ? TITLES_EN[f] : TITLES[f];
+    }
+
+    /** Yuzen dugmedeki kisa aile adi (dile gore). */
+    static String shortName(int f) {
+        return Dil.en ? SHORT_EN[f] : SHORT[f];
+    }
+
     /** Her ailenin renk numaralari, acıktan koyuya. */
     static final int[][] MEMBERS = {
             {22, 4, 5},        // Gul, Somon, Kirmizi
@@ -51,6 +66,6 @@ final class ColorGroups {
 
     /** Baslik satirinin (negatif deger) yazisi. */
     static String title(int row) {
-        return TITLES[-1 - row];
+        return family(-1 - row);
     }
 }

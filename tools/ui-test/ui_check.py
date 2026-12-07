@@ -162,6 +162,24 @@ def tap_node(n):
     time.sleep(1.2)
 
 
+def turkce_ayar(pkg):
+    """Kurulumdan hemen sonra (ilk acilistan once): dil=1 (Turkce; emulator dili Ingilizce olabilir, denemeler Turkce
+    metin arar), gelistirici bolumu acik (Test kaydi kutusu orada) ve olcum yazisi acik (8 Aralik'tan beri varsayilan
+    kapali; denemeler tarama hizini o yazidan okur)."""
+    import tempfile
+    xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+           "    <int name=\"dil\" value=\"1\" />\n    <boolean name=\"gelistirici\" value=\"true\" />\n"
+           "    <boolean name=\"olcum\" value=\"true\" />\n</map>\n")
+    fd, yol = tempfile.mkstemp(suffix='.xml')
+    with os.fdopen(fd, 'w') as f:
+        f.write(xml)
+    E.adb('push', yol, '/data/local/tmp/ayar_ilk.xml')
+    E.sh('chmod 644 /data/local/tmp/ayar_ilk.xml')
+    E.sh('run-as %s mkdir -p shared_prefs' % pkg)
+    E.sh('run-as %s cp /data/local/tmp/ayar_ilk.xml shared_prefs/ayar.xml' % pkg)
+    E.log('  [bilgi] %s ayar: %s' % (pkg, E.sh('run-as %s cat shared_prefs/ayar.xml' % pkg).strip().replace('\n', ' ')))
+
+
 def prefs_now():
     time.sleep(1.0)
     return prefs_parse(E.sh('run-as %s cat shared_prefs/ayar.xml' % PKG))
@@ -376,6 +394,7 @@ def deney_denemesi(w, h):
         E.log('  [bilgi] deney APK yok, atlandi')
         return
     E.log(E.adb('install', '-r', APK_DENEY, timeout=180))
+    turkce_ayar(DPKG)
     svc = DPKG + '/com.renkayirt.oyun.AccessProbeService'
     E.sh('settings put secure enabled_accessibility_services %s' % svc)
     E.sh('settings put secure accessibility_enabled 1')
@@ -451,6 +470,7 @@ def play_denemesi(w, h):
     E.adb('shell', 'am', 'force-stop', PKG)
     E.adb('uninstall', PKG)
     E.log(E.adb('install', '-r', APK_PLAY, timeout=180))
+    turkce_ayar(PKG)
     E.sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
     E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
     E.sh('settings put secure enabled_accessibility_services %s/com.renkayirt.oyun.RenkErisimService' % PKG)
@@ -503,6 +523,7 @@ def main():
     E.log(E.adb('install', '-r', SAHNE_APK, timeout=180))
     E.adb('uninstall', PKG)
     E.log(E.adb('install', '-r', APK_YENI, timeout=180))
+    turkce_ayar(PKG)
     E.sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
     E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
     E.sh('appops set %s PROJECT_MEDIA allow' % PKG)

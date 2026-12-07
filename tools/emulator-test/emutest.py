@@ -561,10 +561,27 @@ def crash_log(label):
             log('    ' + l[:200])
 
 
+def ilk_ayar(pkg=None):
+    """Kurulumdan hemen sonra: Turkce arayuz (emulator dili Ingilizce olabilir; dokunuslar Turkce metin arar) ve olcum
+    yazisi acik (8 Aralik'tan beri varsayilan kapali; hiz ve titreme o yazidan okunur)."""
+    import tempfile
+    pkg = pkg or PKG
+    xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+           "    <int name=\"dil\" value=\"1\" />\n    <boolean name=\"olcum\" value=\"true\" />\n</map>\n")
+    fd, yol = tempfile.mkstemp(suffix='.xml')
+    with os.fdopen(fd, 'w') as f:
+        f.write(xml)
+    adb('push', yol, '/data/local/tmp/ayar_ilk.xml')
+    sh('chmod 644 /data/local/tmp/ayar_ilk.xml')
+    sh('run-as %s mkdir -p shared_prefs' % pkg)
+    sh('run-as %s cp /data/local/tmp/ayar_ilk.xml shared_prefs/ayar.xml' % pkg)
+
+
 def cold_start(label, apk, disp):
     """Eski kurulumu siler, APK'yi kurar, izinleri verir, sahneyi acar, yakalamayi baslatir. True: servis calisiyor."""
     adb('uninstall', PKG)
     log(adb('install', '-r', apk, timeout=180))
+    ilk_ayar()
     sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
     sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
     sh('appops set %s PROJECT_MEDIA allow' % PKG)   # varsa onay penceresini atlatir; yoksa pencere dokunusla gecilir

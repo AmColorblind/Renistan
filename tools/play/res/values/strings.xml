@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="erisim_ad">RenkAyırt renk etiketleri</string>
-    <string name="erisim_aciklama">Renk körlüğü olanlar için: ekrandaki renkleri okuyup üstüne renk adı etiketi koyar. Ekran görüntüsü yalnız telefonda işlenir; hiçbir şey kaydedilmez ya da gönderilmez (uygulamanın internet izni yok).</string>
+    <string name="erisim_ad">RenkAyırt color labels</string>
+    <string name="erisim_aciklama">For people with color blindness: reads the colors on the screen and puts a color name label on them. The screen image is processed only on the phone; nothing is saved or sent (the app has no internet permission).</string>
 </resources>

@@ -18,12 +18,14 @@ pkg = os.path.join(root, 'app', 'src', 'main', 'java', 'com', 'renkayirt', 'oyun
 res = os.path.join(root, 'app', 'src', 'main', 'res')
 
 shutil.copy(os.path.join(src, 'RenkErisimService.java'), pkg)
-for sub in ('xml', 'values'):
+for sub in ('xml', 'values', 'values-tr'):
     os.makedirs(os.path.join(res, sub), exist_ok=True)
 shutil.copy(os.path.join(src, 'res', 'xml', 'renk_erisim.xml'), os.path.join(res, 'xml'))
-vals = os.path.join(res, 'values', 'strings.xml')
-assert not os.path.exists(vals), 'res/values/strings.xml zaten var: birlestirme gerekir'
-shutil.copy(os.path.join(src, 'res', 'values', 'strings.xml'), vals)
+# varsayilan Ingilizce, Turkce telefonda values-tr (servisin erisilebilirlik ayarlarindaki adi ve aciklamasi)
+for sub in ('values', 'values-tr'):
+    vals = os.path.join(res, sub, 'strings.xml')
+    assert not os.path.exists(vals), 'res/%s/strings.xml zaten var: birlestirme gerekir' % sub
+    shutil.copy(os.path.join(src, 'res', sub, 'strings.xml'), vals)
 
 man = os.path.join(root, 'app', 'src', 'main', 'AndroidManifest.xml')
 m = open(man, encoding='utf-8').read()
