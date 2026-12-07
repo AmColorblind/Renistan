@@ -239,7 +239,25 @@ public class MainActivity extends Activity {
         row.addView(close, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(row);
         d.setContentView(box);
+        fitSystemBars(box);
         d.show();
+    }
+
+    /** Android 15+ (hedef API 35+) pencereler kenardan kenara cizilir: icerik durum ve gezinme cubugunun altina
+     *  girmesin diye cubuk yukseklikleri kadar ic bosluk eklenir (eski surumlerde sistem zaten yapiyor). */
+    static void fitSystemBars(final View v) {
+        if (Build.VERSION.SDK_INT < 30) return;
+        final int l0 = v.getPaddingLeft(), t0 = v.getPaddingTop(), r0 = v.getPaddingRight(), b0 = v.getPaddingBottom();
+        v.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public android.view.WindowInsets onApplyWindowInsets(View view, android.view.WindowInsets in) {
+                android.graphics.Insets b = in.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                view.setPadding(l0 + b.left, t0 + b.top, r0 + b.right, b0 + b.bottom);
+                return in;
+            }
+        });
+        v.requestApplyInsets();
     }
 
     private Button button(LinearLayout parent, String s, View.OnClickListener l) {
@@ -578,6 +596,7 @@ public class MainActivity extends Activity {
         root.addView(legend);
 
         setContentView(sv);
+        fitSystemBars(sv);
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

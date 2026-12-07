@@ -11,12 +11,12 @@ def buildStamp() {
 
 android {
     namespace 'com.renkayirt.oyun'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.renkayirt.oyun'
         minSdk 26
-        targetSdk 34
+        targetSdk 36
         versionCode 1
         versionName buildStamp()
     }
