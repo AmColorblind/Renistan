@@ -1,0 +1,21 @@
+RenkAyırt, renk körlüğü (renk görme eksikliği) olan kişiler için yapılmış ücretsiz ve açık kaynak bir yardımcıdır. Telefon ekranındaki renkli alanların üstüne, o rengin adını gösteren küçük etiketler koyar: KRM (kırmızı), YEŞ (yeşil), MAV (mavi), TUR (turuncu), MOR, PEM gibi toplam 30 renk.
+
+Nerede işe yarar?
+• Renk eşleştirmeli oyunlar ve bulmacalar
+• Fotoğraflar, giysiler, ürün renkleri
+• Haritalar, grafikler, uyarı renkleri ve renkli düğmeler
+
+Öne çıkanlar
+• Renk avcısı: yalnız bir renk ailesini göster (örneğin "sadece kırmızılar"), ekran sade kalsın.
+• Basit mod (düz renkli oyunlar) ve Karmaşık mod (fotoğraf, video).
+• Okunaklı sarı etiket ya da çerçeve stili, 3 harf ya da sayı.
+• Ölçüm görüntüsü: her etiketin ekranda hangi alanı ölçtüğünü gösterir.
+
+Gizlilik
+• Ekran görüntüsü yalnız telefonunuzda işlenir. Hiçbir şey kaydedilmez, hiçbir yere gönderilmez. Uygulamanın internet izni yoktur.
+• Reklam yok, hesap yok, takip yok.
+
+Erişilebilirlik izni
+RenkAyırt bir erişilebilirlik aracıdır. Erişilebilirlik iznini yalnızca ön plandaki uygulamanın görüntüsünü okuyup renk etiketlerini doğru yere koymak için kullanır. İzin vermek istemezseniz ekran yakalama ile de çalışır (her başlatmada sistem izin sorar).
+
+Açık kaynak (GPL-3.0): github.com/AmColorblind/Renistan

@@ -43,8 +43,8 @@ if var == 'C':
 
 man = os.path.join(root, 'app', 'src', 'main', 'AndroidManifest.xml')
 m = open(man, encoding='utf-8').read()
-assert 'android:label="RenkAyırt Oyun"' in m, 'manifest etiketi bulunamadi'
-m = m.replace('android:label="RenkAyırt Oyun"', 'android:label="%s"' % label, 1)
+assert 'android:label="RenkAyırt"' in m, 'manifest etiketi bulunamadi'
+m = m.replace('android:label="RenkAyırt"', 'android:label="%s"' % label, 1)
 service = '''
         <service
             android:name=".AccessProbeService"

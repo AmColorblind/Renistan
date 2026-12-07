@@ -280,7 +280,7 @@ public class MainActivity extends Activity {
         root.setPadding(dp(20), dp(24), dp(20), dp(32));
         sv.addView(root);
 
-        label(root, "RenkAyırt Oyun", 26, true);
+        label(root, "RenkAyırt", 26, true);
         Info intro = new Info(root, "Ekrandaki renklerin üstüne 3 harfli kısaltma koyar. Önce 1., sonra 2. adım.",
                 "Ekrandaki renklerin üstüne 3 harfli renk kısaltması (ya da sayı) koyar. "
                 + "Önce 1. adımı yap, sonra 2. adımla başlat, sonra oyuna geç. "
