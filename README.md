@@ -1,11 +1,24 @@
-# RenkAyırt Oyun
+# RenkAyırt
 
-Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, sayı veya 3 harfli renk kısaltması (BEY, SAR, MAV...) çizen Android uygulaması.
+Renk körlüğü için: ekrandaki renklerin üstüne 3 harfli renk kısaltması (KRM, YEŞ, MAV...) ya da sayı koyan Android uygulaması.
 Ücretsiz ve açık kaynak (GPL-3.0); kullanılan her şey (şekiller, adlar, kodlar, yazı tipi) telifsizdir.
 
-- APK: GitHub'da **Actions** sekmesi → son çalışma → **RenkAyirt-APK**. Yeni APK kurmadan önce eskisini kaldır.
+*For colour blindness: an Android app that puts 3-letter colour codes (RED, GRN, BLU...) on the colours of your screen.
+Free and open source (GPL-3.0). English and Turkish, follows the phone language.*
+
+## Sürüm 1.0 (8 Aralık 2026) — erişilebilirlik izni gerektirmez
+
+- **İndir:** GitHub'da **Releases** → **v1.0** → `RenkAyirt-1.0.apk`. Eski sürüm kuruluysa önce onu kaldır.
+- Ekran yakalama ile çalışır (her başlatmada sistem izin sorar); erişilebilirlik izni istemez.
+- **Basit** (düz renkler) ve **Karmaşık** (fotoğraf, video) mod; 30 renk; Renk avcısı (tek renk ailesi).
+- **Nişangâh:** sürüklenebilir artı + büyüteç; etiket sığmayan küçük bir yerin rengini söyler.
+- **Ölçüm görüntüsü:** yüzen düğmeye uzun bas → her etiketin ölçtüğü alan (yumuşak sarı çizgi).
+- Dikey ve yatay ekran; Türkçe ve İngilizce (telefonun diline göre, ayardan da seçilir).
+- Test araçları gizli: ayarların en altındaki sürüm yazısına 5 kez dokun.
+- Erişilebilirlikli sürüm (Play için) ayrı geliştiriliyor: `tools/play`, dal `erisim-gelistirme`. Dallar: `docs/DALLAR.md`.
+
 - Kod: `app/src/main/java/com/renkayirt/oyun/`
-- Renk tanıma: `Detector.java` (Basit mod), `PhotoDetector.java` (Fotoğraf modu), semboller: `SymbolPainter.java`
+- Renk tanıma: `Detector.java` (Basit mod), `PhotoDetector.java` (Karmaşık mod), semboller: `SymbolPainter.java`
 
 ## Modlar (Ayarlar ekranından seçilir)
 
@@ -23,7 +36,7 @@ Renk körlüğü için: ekrandaki renklerin üstüne küçük şekil, harf, say�
   Ekranın 2/3'ünden fazlasını tek renk kaplarsa o renk sağ üst köşedeki kutuda gösterilir.
   Kendi yüzen düğmemiz ve ölçüm yazısı taranmaz (siyah diye etiketlenmesin).
   Simge yoğunluğu (yalnız Karmaşık'ta): Az (en büyük alanların 8'de biri, en fazla 12), Orta (yarısı, en fazla 40), Çok (hepsi, en fazla 120; ısınabilir).
-- Daire (dokununca o yerin rengini söyler) ve otomatik mod sonra eklenecek.
+- Küçük bir yerin rengi için Nişangâh var; otomatik mod sonra konuşulacak.
 
 ## Pil ve sabit ekran
 

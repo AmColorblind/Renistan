@@ -1,0 +1,58 @@
+name: Surum yayinla
+
+# Elle calisir: secilen daldaki erisilebilirliksiz APK'yi derler ve GitHub Releases'e kalici olarak koyar
+# (Actions artefaktlari bir sure sonra silinir; surum sayfasindaki dosya kalir). Etiket (tag) ve surum burada olusur.
+
+on:
+  workflow_dispatch:
+    inputs:
+      etiket:
+        description: 'Surum etiketi (or. v1.0)'
+        default: 'v1.0'
+      baslik:
+        description: 'Surum basligi'
+        default: 'RenkAyırt 1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  yayinla:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android lisanslari
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: APK derle
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Surumu olustur
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIKET: ${{ inputs.etiket }}
+          BASLIK: ${{ inputs.baslik }}
+        run: |
+          surum="${ETIKET#v}"
+          cp app/build/outputs/apk/debug/*.apk "RenkAyirt-${surum}.apk"
+          cat > notlar.md <<'NOT'
+          **Türkçe:** Renk körlüğü için ücretsiz, açık kaynak (GPL-3.0) yardımcı. Ekrandaki renklerin üstüne 3 harfli renk kısaltması koyar.
+          Erişilebilirlik izni istemez (ekran yakalama ile çalışır). Kurulum: APK'yı indir, aç, kur. Eski sürüm kuruluysa önce kaldır.
+          Yenilikler: yatay ekran, İngilizce, Nişangâh (sürüklenebilir artı + büyüteç), ölçüm görüntüsü, Renk avcısı.
+
+          **English:** A free, open-source (GPL-3.0) helper for colour blindness. Puts 3-letter colour codes on the colours of your screen.
+          No accessibility permission needed (uses screen capture). Install: download the APK, open it, install. Remove an older version first.
+          New: landscape, English, Crosshair (draggable crosshair + magnifier), measurement view, colour hunter.
+          NOT
+          sed -i 's/^          //' notlar.md
+          gh release create "$ETIKET" "RenkAyirt-${surum}.apk" --target "$GITHUB_SHA" --title "$BASLIK" --notes-file notlar.md
