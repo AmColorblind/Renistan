@@ -1,11 +1,13 @@
 # Dallar (branch) rehberi
 
-Son güncelleme: 7 Aralık 2026.
+Son güncelleme: 8 Aralık 2026.
 
 | Dal | Ne |
 |---|---|
-| `main` | Telefonda denenmiş sürüm. Yeni sürüm telefonda denenince buraya alınır. |
-| **`en-son-calisma`** | **En son çalışma.** Erişilebilirliksiz uygulama (GitHub APK'si) + Play sürümü (erişilebilirlik, `tools/play`). |
+| **`main`** | **Sürüm 1.0 (erişilebilirliksiz), bitmiş ve herkese açık.** İndirme: Releases → v1.0. |
+| `yedek-2026-12-08-surum-1-erisimsiz` | Sürüm 1.0'ın tek yedeği (main ile aynı). |
+| `erisim-gelistirme` | Erişilebilirlikli sürüm (Play) üzerinde süren çalışma. |
+| `en-son-calisma` | Sürüm 1.0'a giden çalışma dalı (main'e alındı). |
 | `eski-2026-12-07-deneme-titreme` | 7 Aralık sabahına kadar çalışma dalı (titreme düzeltmeleri). |
 | `eski-2026-12-05-yedek-titreme` | 5 Aralık yedeği (tam yetkiden önce). |
 | `eski-2026-12-02-5-deneme-kayit-seyreltme` | 2 Aralık: test kaydı seyreltme denemesi. |
