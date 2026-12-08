@@ -20,7 +20,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
 
       - name: APK derle
         run: gradle assembleDebug --no-daemon --stacktrace
@@ -29,3 +29,34 @@ jobs:
         with:
           name: RenkAyirt-APK
           path: app/build/outputs/apk/debug/*.apk
+
+      # PLAY surumu (erisilebilirlik kaynagi): deponun kopyasinda tools/play/hazirla.py. GitHub APK'si degismez.
+      # --deneme: ayri paket (com.renkayirt.oyun.erisim, "RenkAyırt Erişim"): telefonda ana uygulamanin yanina kurulur.
+      - name: Play APK derle (erisilebilirlik ile; yalniz deneme icin, debug, ayri paket)
+        run: |
+          mkdir -p /tmp/play
+          git archive HEAD | tar -x -C /tmp/play
+          cd /tmp/play
+          python3 tools/play/hazirla.py --deneme
+          gradle assembleDebug --no-daemon -q
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RenkAyirt-Play-APK
+          path: /tmp/play/app/build/outputs/apk/debug/*.apk
+
+      # Ayri DENEY uygulamasi (erisilebilirlik ile temiz ekran goruntusu): deponun kopyasinda, ana APK'ya dokunmadan.
+      # 6 Aralik A-D testi: telefonda (Play Protect gelismis dolandiricilik korumasi) erisilebilirlik iceren her surum
+      # engellendi, servissiz surum (A) kuruldu. Emulatorde calisiyor (ui-test U7). Varyantlar: tools/deney/hazirla.py A|B|C|D.
+      - name: Deney APK derle (com.renkayirt.oyun.deney)
+        run: |
+          mkdir -p /tmp/deney
+          git archive HEAD | tar -x -C /tmp/deney
+          cd /tmp/deney
+          python3 tools/deney/hazirla.py D
+          gradle assembleDebug --no-daemon -q
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RenkAyirt-Deney-APK
+          path: /tmp/deney/app/build/outputs/apk/debug/*.apk

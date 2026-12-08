@@ -1,0 +1,53 @@
+name: Play AAB
+
+# Google Play'e yuklenecek imzali uygulama paketi (AAB, Play surumu: erisilebilirlik kaynagi dahil).
+# Elle calistirilir. Gerekli GitHub gizli degiskenleri (Settings -> Secrets and variables -> Actions):
+#   RA_KEYSTORE_B64   yukleme anahtar deposu (.jks) base64
+#   RA_KEYSTORE_PASS  anahtar deposu sifresi
+#   RA_KEY_ALIAS      anahtar adi
+#   RA_KEY_PASS       anahtar sifresi
+# Ayrinti: docs/play-yayin-rehberi.md
+
+on:
+  workflow_dispatch:
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK lisanslari
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Anahtar var mi
+        env:
+          KS: ${{ secrets.RA_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then echo "RA_KEYSTORE_B64 gizli degiskeni yok: docs/play-yayin-rehberi.md 'Imza anahtari' bolumune bak"; exit 1; fi
+      - name: Play AAB derle (imzali)
+        env:
+          KS: ${{ secrets.RA_KEYSTORE_B64 }}
+          RA_KEYSTORE_PASS: ${{ secrets.RA_KEYSTORE_PASS }}
+          RA_KEY_ALIAS: ${{ secrets.RA_KEY_ALIAS }}
+          RA_KEY_PASS: ${{ secrets.RA_KEY_PASS }}
+          RA_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          mkdir -p /tmp/play
+          git archive HEAD | tar -x -C /tmp/play
+          echo "$KS" | base64 -d > /tmp/yukleme.jks
+          export RA_KEYSTORE=/tmp/yukleme.jks
+          cd /tmp/play
+          python3 tools/play/hazirla.py
+          gradle bundleRelease --no-daemon
+          rm -f /tmp/yukleme.jks
+          ls -la app/build/outputs/bundle/release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RenkAyirt-Play-AAB
+          path: /tmp/play/app/build/outputs/bundle/release/*.aab

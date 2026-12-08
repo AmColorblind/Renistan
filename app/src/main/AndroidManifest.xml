@@ -7,8 +7,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
-        android:label="RenkAyırt Oyun"
+        android:label="RenkAyırt"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity

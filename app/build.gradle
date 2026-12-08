@@ -11,19 +11,34 @@ def buildStamp() {
 
 android {
     namespace 'com.renkayirt.oyun'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.renkayirt.oyun'
         minSdk 26
-        targetSdk 34
-        versionCode 1
+        targetSdk 36
+        // Play her yuklemede daha buyuk surum kodu ister: CI'da RA_VERSION_CODE (is akisi numarasi), yerelde 1
+        versionCode((System.getenv('RA_VERSION_CODE') ?: '1') as int)
         versionName buildStamp()
+    }
+
+    // Play yukleme anahtari: yalniz ortam degiskenleri varsa (GitHub gizli degiskenleri, play-aab is akisi). Anahtar depoda YOK.
+    signingConfigs {
+        yukleme {
+            def ks = System.getenv('RA_KEYSTORE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('RA_KEYSTORE_PASS')
+                keyAlias System.getenv('RA_KEY_ALIAS')
+                keyPassword System.getenv('RA_KEY_PASS')
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            if (System.getenv('RA_KEYSTORE')) signingConfig signingConfigs.yukleme
         }
     }
 

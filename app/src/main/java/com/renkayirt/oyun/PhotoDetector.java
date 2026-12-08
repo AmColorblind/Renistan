@@ -69,10 +69,32 @@ final class PhotoDetector {
     private final int[] cnt = new int[64];
     private final float[] rect = new float[4];
     private final float[] ign = new float[4];               // kendi dugmemiz: bu dikdortgen okunmaz
+    // Gecerli alan (erisilebilirlik kaynagi: yalniz on plandaki uygulama penceresi goruntude var; disi okunmaz)
+    private final float[] valid = {-1e9f, -1e9f, 1e9f, 1e9f};
     private float[] discs = new float[0];
     private int nDisc = 0;
     private int badge = 0;
     private int voteRgb = 0;
+    /** "Sabit etiket" (deneme, ayar "sabit"): sinirdaki karenin sinifi, onceki taramadaki sinifin YAKININDA kaliyorsa degismez. */
+    static volatile boolean sticky = true;  // urun varsayilani acik (ayar "sabit"); testlerde sticky=0 ile kapatilir
+    /** "Yakin" olcusu: renk, onceki sinifa giren en yakin renkten en fazla bu kadar RGB seviyesi (oklid) uzaktaysa eski etiket kalir. */
+    static volatile int stickyDist = 16;
+    /** Eski etiket en fazla bu kadar ardisik taramada tutulur; sonra yeni sinif kabul edilir (kalici bayat etiket kalmasin). */
+    static volatile int stickyMax = 24;
+    /** Eski etiket yalnizca renk iki tarama arasinda bu kadar RGB seviyesinden (oklid) az oynadiysa tutulur; buyuk degisim (yeni sahne) hemen gecer. */
+    static volatile int stickyMove = 90;
+    /** Onceki taramada da okunan karelerin en cok yuzde kaci stickyMove'dan fazla oynarsa ekran "degisti" sayilir ve bu taramada hic tutma yapilmaz. */
+    static volatile int stickyBigPct = 10;
+    /** Tutma acik mi (urunde her zaman acik; testler kapatabilir). 5 Aralik'ta yalniz ekran degisirken aciktik; ama telefon duran
+     *  ekranda da surekli tarayabiliyor ve gurultu sinirdaki kareleri oynatip etiketleri dalgalandiriyordu (6 Aralik). Yeni sahnede
+     *  bayat etiketi stickyBigPct (genis degisimde tutma yok) ve stickyMax birakir; 11 sahne cifti + parcali olaylarda fark yok. */
+    private volatile boolean holdNow = true;
+    void setHold(boolean on) { holdNow = on; }
+    private final byte[] cvNew;                              // bu taramanin ham oy sonucu (tutma karari verilmeden once)
+    private final int[] rgbNew;
+    private final byte[] holdN;                              // her karenin ardisik tutma sayaci
+    private final byte[] prevG;                              // onceki taramanin ham kare siniflari
+    private boolean prevValid = false;
     private float[][] prevPos = new float[0][];             // onceki taramanin simgeleri {x, y, sinif}
 
     PhotoDetector(int w, int h) {
@@ -98,6 +120,10 @@ final class PhotoDetector {
         rSumG = new int[n];
         rSumB = new int[n];
         cellRgb = new int[n];
+        prevG = new byte[n];
+        holdN = new byte[n];
+        cvNew = new byte[n];
+        rgbNew = new int[n];
         rSlot = new int[n];
         mergeTo = new int[n];
         Arrays.fill(nameCache, (byte) -1);
@@ -113,6 +139,19 @@ final class PhotoDetector {
     }
 
     /** Okunmayacak dikdortgen (kucuk olcekte; kendi yuzen dugmemiz ve olcum yazisi). Bos dikdortgen = yok. */
+    /** Yalniz bu dikdortgenin icindeki kareler okunur (kucuk olcek). x1 <= x0 ise sinir yok. */
+    void setValidArea(int x0, int y0, int x1, int y1) {
+        if (x1 <= x0 || y1 <= y0) {
+            valid[0] = valid[1] = -1e9f;
+            valid[2] = valid[3] = 1e9f;
+        } else {
+            valid[0] = x0;
+            valid[1] = y0;
+            valid[2] = x1;
+            valid[3] = y1;
+        }
+    }
+
     void setIgnoreRect(int x0, int y0, int x1, int y1) {
         if (x1 <= x0 || y1 <= y0) {
             ign[0] = ign[1] = ign[2] = ign[3] = 0f;
@@ -128,7 +167,16 @@ final class PhotoDetector {
     int badge() { return badge; }
 
     /** Onceki taramanin simge yerlerini unutur (mod degisti, ekran kesildi). */
-    void reset() { prevPos = new float[0][]; }
+    void reset() { prevPos = new float[0][]; prevValid = false; }
+
+    /** Olcum goruntusu icin son taramanin alan haritasi (kopya; kare basina alan no, -1 yok). geo = {gw, gh, y0, CELL}. */
+    int[] regionMap(int[] geo) {
+        geo[0] = gw;
+        geo[1] = gh;
+        geo[2] = y0;
+        geo[3] = CELL;
+        return lab.clone();
+    }
 
     /** Kose rozetinin yeri (kucuk olcekte): sag ust, durum cubugunun hemen alti. out = {sol, ust, sag, alt}. */
     static void badgeRect(int w, int h, float[] out) {
@@ -148,7 +196,11 @@ final class PhotoDetector {
 
     /** Onbellekli ad: renk 5-5-5 bite indirilir (fotografta 8 seviyelik fark onemsiz), kovanin ortasi adlandirilir. */
     private int name(int px) {
-        int key = ((px >> 19) & 31) << 10 | ((px >> 11) & 31) << 5 | ((px >> 3) & 31);
+        return nameKey(((px >> 19) & 31) << 10 | ((px >> 11) & 31) << 5 | ((px >> 3) & 31));
+    }
+
+    /** Kova anahtarinin (5-5-5 bit) adi; kovanin ortasi adlandirilir, sonuc onbellekte tutulur. */
+    private int nameKey(int key) {
         int v = nameCache[key];
         if (v < 0) {
             int r = ((key >> 10) << 3) | 4, g = (((key >> 5) & 31) << 3) | 4, b = ((key & 31) << 3) | 4;
@@ -156,6 +208,19 @@ final class PhotoDetector {
             nameCache[key] = (byte) v;
         }
         return v;
+    }
+
+    /** Iki renk arasi oklid mesafe stickyMove seviyeden az mi (renk neredeyse yerinde mi). */
+    private static boolean moved(int a, int b) {
+        int dr = ((a >> 16) & 255) - ((b >> 16) & 255), dg = ((a >> 8) & 255) - ((b >> 8) & 255), db = (a & 255) - (b & 255);
+        int m = stickyMove;
+        return dr * dr + dg * dg + db * db <= m * m;
+    }
+
+    /** v seviyesinin [8*kova, 8*kova+7] araligina uzakligi (icindeyse 0). */
+    private static int gap(int v, int kova) {
+        int lo = kova << 3, hi = lo + 7;
+        return v < lo ? lo - v : (v > hi ? v - hi : 0);
     }
 
     private static float hueOf(int r, int g, int b, int mx, int mn) {
@@ -194,6 +259,35 @@ final class PhotoDetector {
         return v < 0.55f ? Detector.DKMAGENTA : (s < 0.45f ? Detector.MAUVE : Detector.MAGENTA);
     }
 
+    /**
+     * rgb rengi k sinifinin zaten yakininda mi: k adini alan en yakin renk en fazla stickyDist seviye (oklid) uzaktaysa evet.
+     * Sinirdaki renk iki taramada iki sinifa dusup etiketi yanip sondurmesin diye kullanilir. Eskiden yalnizca tek kanalda
+     * +-8'e bakiliyordu; ekranin parlakligi oynayinca uc kanal birden kaydigindan sinir bu olcuyle kaciyordu. Oklid mesafe
+     * capraz kaymayi da yakalar.
+     */
+    private boolean nearClass(int rgb, int k) {
+        final int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+        final int d = stickyDist, d2 = d * d;
+        if (d <= 0) return false;
+        final int reach = (d + 7) >> 3;                      // kac kova uzaga bakilir
+        final int r0 = Math.max(0, (r >> 3) - reach), r1 = Math.min(31, (r >> 3) + reach);
+        final int g0 = Math.max(0, (g >> 3) - reach), g1 = Math.min(31, (g >> 3) + reach);
+        final int b0 = Math.max(0, (b >> 3) - reach), b1 = Math.min(31, (b >> 3) + reach);
+        for (int ir = r0; ir <= r1; ir++) {
+            final int dr = gap(r, ir), dr2 = dr * dr;
+            if (dr2 > d2) continue;
+            for (int ig = g0; ig <= g1; ig++) {
+                final int dg = gap(g, ig), drg2 = dr2 + dg * dg;
+                if (drg2 > d2) continue;
+                for (int ib = b0; ib <= b1; ib++) {
+                    final int db = gap(b, ib);
+                    if (drg2 + db * db <= d2 && nameKey(ir << 10 | ig << 5 | ib) == k) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** Karenin 4 noktasinin cogunlugu (esitlikte ilk gorulen). Kazanan sinifin ilk ornek rengi voteRgb'ye yazilir. */
     private int vote(int[] px, int x0, int yTop) {
         int p0 = px[(yTop + SY[0]) * w + x0 + SX[0]];
@@ -215,6 +309,7 @@ final class PhotoDetector {
 
     /** Karenin merkezi rozetin ya da yuzen dugmenin altinda mi? */
     private boolean masked(float cx, float cy) {
+        if (cx < valid[0] || cx >= valid[2] || cy < valid[1] || cy >= valid[3]) return true;
         if (cx >= rect[0] && cx < rect[2] && cy >= rect[1] && cy < rect[3]) return true;
         return cx >= ign[0] && cx < ign[2] && cy >= ign[1] && cy < ign[3];
     }
@@ -361,21 +456,51 @@ final class PhotoDetector {
         prevPos = new float[0][];
         badgeRect(w, h, rect);
         final int total = gw * gh;
+        final boolean st = sticky && prevValid && holdNow;
 
         // 1) her karenin rengi (rozetin ve yuzen dugmenin altindaki kareler okunmaz)
+        int seen = 0, big = 0;                               // onceki taramada da okunan kare / renginin cok oynadigi kare
         for (int j = 0; j < gh; j++) {
             int top = y0 + j * CELL;
             for (int i = 0; i < gw; i++) {
                 int idx = j * gw + i;
                 if (masked(i * CELL + CELL / 2f, top + CELL / 2f)) {
                     g[idx] = 0;
+                    prevG[idx] = 0;
+                    holdN[idx] = 0;
                     cellRgb[idx] = 0;
+                    cvNew[idx] = 0;
                 } else {
-                    g[idx] = (byte) vote(px, i * CELL, top);
-                    cellRgb[idx] = voteRgb;
+                    int cv = vote(px, i * CELL, top);
+                    cvNew[idx] = (byte) cv;
+                    rgbNew[idx] = voteRgb;
+                    if (prevG[idx] != 0 && cellRgb[idx] != 0) {
+                        seen++;
+                        if (!moved(voteRgb, cellRgb[idx])) big++;
+                    }
                 }
             }
         }
+        // Karelerin cogu bir taramada cok oynadiysa ekran degisti (yeni sahne): eski etiket tutulmaz, sifirdan oku.
+        // Tutma yalnizca ekran "ayni" kalip renkler azicik kaydiginda (parlaklik oynamasi, gradyan) isler.
+        final boolean hold = st && big * 100 <= seen * stickyBigPct;
+        for (int idx = 0; idx < total; idx++) {
+            if (cvNew[idx] == 0) continue;                    // maskeli kare (yukarida sifirlandi)
+            int cv = cvNew[idx], rgb = rgbNew[idx];
+            int pv = prevG[idx];
+            int pr = cellRgb[idx];                           // bu karenin onceki taramadaki rengi (0: yoktu)
+            if (hold && pv != 0 && cv != pv && pr != 0 && holdN[idx] < stickyMax && moved(rgb, pr) && nearClass(rgb, pv)) {
+                cv = pv;                                     // sinirda: onceki etiket kalsin (en fazla stickyMax tarama)
+                holdN[idx]++;
+            } else {
+                holdN[idx] = 0;
+            }
+            g[idx] = (byte) cv;
+            prevG[idx] = (byte) cv;
+            cellRgb[idx] = rgb;
+        }
+
+        prevValid = true;
 
         // 2) kendi cizdigimiz semboller yakalanan goruntuye girer: dairenin icini cevresindeki renkle doldur
         for (int di = 0; di < nDisc; di++) {

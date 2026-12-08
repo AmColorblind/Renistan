@@ -172,7 +172,7 @@ public class StaticLoop3 {
         PLATE = false;
         String mod = "base";
         int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
-        boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
+        int breathe = 0, tnoise = 0; boolean holdAlways = true, noSkip = false; boolean verbose = false, noise = false, anim = false, summary = false, extrasOpt = false; int lag = 0, fl = -1; long fms = 165; int glS = -1, glL = 0, glP = 0;
         float wx0 = -1, wy0 = -1, wr0 = 0; boolean gateOn = System.getenv("NOGATE") == null, clearOn = System.getenv("NOCLEAR") == null;
         String dump = null; String scene2 = null, erase = null, swap = null, fill = null; int at = -1, shiftDy = 0, fade = 0; long winOpt = -1;
         String framesDir = null, vidDir = null; double srcFps = 30; boolean validOpt = false;
@@ -185,6 +185,15 @@ public class StaticLoop3 {
             else if (a[i].equals("v")) verbose = true;
             else if (a[i].equals("noise")) noise = true;
             else if (a[i].equals("anim")) anim = true;
+            else if (a[i].startsWith("breathe=")) breathe = Integer.parseInt(a[i].substring(8));
+            else if (a[i].startsWith("tnoise=")) tnoise = Integer.parseInt(a[i].substring(7));
+            else if (a[i].equals("noskip")) noSkip = true;
+            else if (a[i].startsWith("ha=")) holdAlways = a[i].endsWith("1");
+            else if (a[i].startsWith("sticky=")) PhotoDetector.sticky = a[i].endsWith("1");
+            else if (a[i].startsWith("sd=")) PhotoDetector.stickyDist = Integer.parseInt(a[i].substring(3));
+            else if (a[i].startsWith("sm=")) PhotoDetector.stickyMax = Integer.parseInt(a[i].substring(3));
+            else if (a[i].startsWith("mv=")) PhotoDetector.stickyMove = Integer.parseInt(a[i].substring(3));
+            else if (a[i].startsWith("bg=")) PhotoDetector.stickyBigPct = Integer.parseInt(a[i].substring(3));
             else if (a[i].equals("sum")) summary = true;
             else if (a[i].equals("extras")) extrasOpt = true;
             else if (a[i].equals("gate=0")) gateOn = false;
@@ -343,6 +352,26 @@ public class StaticLoop3 {
             }
             if (noise || anim) sc = sc.clone();
             if (noise) { int q = (H - 3) * W + (W - 3); sc[q] = (sc[q] & 0xFFFFFF00) | ((sc[q] + (s & 1) * 3) & 0xFF); }
+            if (breathe > 0) { // tum ekran 0..breathe seviye karariyor ve aciliyor (nefes): sinirdaki renkler siniri asar
+                sc = sc.clone();
+                int dk = (int) Math.round(breathe * (0.5 + 0.5 * Math.sin(2 * Math.PI * s / 24.0)));
+                for (int q = 0; q < sc.length; q++) {
+                    int p = sc[q];
+                    sc[q] = (p & 0xFF000000) | (Math.max(0, ((p >> 16) & 255) - dk) << 16) | (Math.max(0, ((p >> 8) & 255) - dk) << 8) | Math.max(0, (p & 255) - dk);
+                }
+            }
+            if (tnoise > 0) { // yakalama gurultusu: her karede rastgele %20 pikselde +-tnoise seviye (ekran sabit, kare her seferinde biraz farkli)
+                sc = sc.clone();
+                java.util.Random nr = new java.util.Random(1234L + s * 7919L);
+                for (int q = 0; q < sc.length; q++) {
+                    if (nr.nextInt(5) != 0) continue;
+                    int p = sc[q];
+                    int r = Math.max(0, Math.min(255, ((p >> 16) & 255) + nr.nextInt(2 * tnoise + 1) - tnoise));
+                    int g = Math.max(0, Math.min(255, ((p >> 8) & 255) + nr.nextInt(2 * tnoise + 1) - tnoise));
+                    int b = Math.max(0, Math.min(255, (p & 255) + nr.nextInt(2 * tnoise + 1) - tnoise));
+                    sc[q] = (p & 0xFF000000) | (r << 16) | (g << 8) | b;
+                }
+            }
             if (anim) {
                 int bx = 20 + (s * 3) % (W - 60), byy = H - 70;
                 for (int yy = byy; yy < byy + 10; yy++) for (int xx = bx; xx < bx + 10; xx++) {
@@ -414,6 +443,7 @@ public class StaticLoop3 {
                 if (skipIt && photo && pendTries < 3 && st.hasPending()) { skipIt = false; pendTries++; }
                 else if (!skipIt) pendTries = 0;
             }
+            if (noSkip) skipIt = false; // noskip: telefondaki gibi her kare taransin (atlama hic olmasin)
             if (skipIt) { skipped++; continue; }
             if (prod) clock.commit(st.scanNo() + 1, frame);
             lastHash = hash;
@@ -426,6 +456,7 @@ public class StaticLoop3 {
             if (photo) {
                 pd.setSymbolDiscs(all, all.length / DISC);
                 pd.setIgnoreRect(bx0, by0, bx1, by1);
+                pd.setHold(holdAlways || sceneChanged);
                 raw = pd.detect(frame, dens);
             } else {
                 det.setSymbolDiscs(all, all.length / DISC);

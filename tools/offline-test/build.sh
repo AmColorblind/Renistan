@@ -10,9 +10,9 @@ SRC=${SRC:-$REPO/app/src/main/java/com/renkayirt/oyun}
 rm -rf "$OUT"
 mkdir -p "$OUT/classes"
 javac -nowarn -d "$OUT/classes" \
-  "$HERE"/shim/android/graphics/*.java \
+  "$HERE"/shim/android/graphics/*.java "$HERE"/shim/android/content/*.java \
   "$SRC"/Detector.java "$SRC"/PhotoDetector.java "$SRC"/Stabilizer.java "$SRC"/ChangeClock.java \
-  "$SRC"/ColorGroups.java "$SRC"/SymbolPainter.java \
+  "$SRC"/ColorGroups.java "$SRC"/SymbolPainter.java "$SRC"/AlanCizgisi.java "$SRC"/Snapshot.java "$SRC"/Dil.java \
   "$HERE"/src/com/renkayirt/oyun/*.java 2>&1 | grep -v "^Note:" || true
 test -f "$OUT/classes/com/renkayirt/oyun/StaticLoop3.class"
 echo "derlendi: $OUT/classes"

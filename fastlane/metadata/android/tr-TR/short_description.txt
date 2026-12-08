@@ -1,0 +1,1 @@
+Renk körleri için: ekrandaki renklerin üstüne renk adını yazan etiketler.

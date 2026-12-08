@@ -162,6 +162,24 @@ def tap_node(n):
     time.sleep(1.2)
 
 
+def turkce_ayar(pkg):
+    """Kurulumdan hemen sonra (ilk acilistan once): dil=1 (Turkce; emulator dili Ingilizce olabilir, denemeler Turkce
+    metin arar), gelistirici bolumu acik (Test kaydi kutusu orada) ve olcum yazisi acik (8 Aralik'tan beri varsayilan
+    kapali; denemeler tarama hizini o yazidan okur)."""
+    import tempfile
+    xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+           "    <int name=\"dil\" value=\"1\" />\n    <boolean name=\"gelistirici\" value=\"true\" />\n"
+           "    <boolean name=\"olcum\" value=\"true\" />\n</map>\n")
+    fd, yol = tempfile.mkstemp(suffix='.xml')
+    with os.fdopen(fd, 'w') as f:
+        f.write(xml)
+    E.adb('push', yol, '/data/local/tmp/ayar_ilk.xml')
+    E.sh('chmod 644 /data/local/tmp/ayar_ilk.xml')
+    E.sh('run-as %s mkdir -p shared_prefs' % pkg)
+    E.sh('run-as %s cp /data/local/tmp/ayar_ilk.xml shared_prefs/ayar.xml' % pkg)
+    E.log('  [bilgi] %s ayar: %s' % (pkg, E.sh('run-as %s cat shared_prefs/ayar.xml' % pkg).strip().replace('\n', ' ')))
+
+
 def prefs_now():
     time.sleep(1.0)
     return prefs_parse(E.sh('run-as %s cat shared_prefs/ayar.xml' % PKG))
@@ -344,6 +362,252 @@ def servis_denemesi(w, h):
     E.adb('shell', 'am', 'force-stop', PKG)
 
 
+def _yatay(on):
+    """Ekrani yataya (on=True) ya da dikeye cevirir; sahne uygulamasinin yon istegi yok sayilir (Android 12+)."""
+    if on:
+        E.sh('wm set-ignore-orientation-request true')
+        E.sh('settings put system accelerometer_rotation 0')
+        E.sh('settings put system user_rotation 1')
+    else:
+        E.sh('settings put system user_rotation 0')
+        E.sh('wm set-ignore-orientation-request false')
+
+
+def yatay_nisan_denemesi(w, h):
+    """U9: nisangah (ayar ekranindaki dugmeyle acilir, suruklenir, X ile kapanir, cokme yok) ve yatay ekran (servis
+    calisirken dondurulur: etiketler yatayda da gelir; servis durdurulunca etiketler kalkar -> fark = etiket)."""
+    import numpy as np
+    E.log('\n########## U9: NISANGAH + YATAY EKRAN ##########')
+    disp = E.display_info()
+    dw, dh, dpi = disp
+    dp = dpi / 160.0
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad)
+    time.sleep(2.5)
+    E.adb('logcat', '-c')
+    ok = E.start_capture(disp)
+    check('U9 servis basladi', ok)
+    if not ok:
+        return
+    H.sahne_resim(ad)
+    time.sleep(5)
+    # --- nisangah: gercek kullanici yolu (ayar ekrani -> "Nisangah" dugmesi -> uygulama arkaya gider)
+    f0 = E.grab()
+    E.sh('am start -n %s/.MainActivity' % PKG)
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t.startswith('Nişangâh: küçük bir yerin rengini öğren'))
+    check('U9 nisangah dugmesi bulundu', node is not None)
+    if node is not None:
+        tap_node(node)
+    time.sleep(4)
+    f1 = E.grab()
+    E.emit_image('u9_nisan', f1, scale=2)
+    if f0 is not None and f1 is not None and f0.shape == f1.shape:
+        fark = float(np.mean(np.abs(f0.astype(int) - f1.astype(int)).max(axis=2) > 30))
+        E.log('  [bilgi] nisangah acilinca ekran farki: %%%.1f' % (fark * 100))
+        check('U9 nisangah acildi (ekran degisti)', fark > 0.01, '%%%.2f' % (fark * 100))
+    cx, cy = dw / 2.0, dh * 0.55
+    nx, ny = cx + 120 * dp, cy - 60 * dp
+    E.sh('input swipe %d %d %d %d 700' % (cx, cy, nx, ny))
+    time.sleep(3)
+    f2 = E.grab()
+    E.emit_image('u9_nisan_tasindi', f2, scale=2)
+    check('U9 nisangah: servis calisiyor', E.service_up())
+    # kapat: buyutecin sag ust kosesindeki X (arti altta duzeni): buyutec pencerenin ortasinda, pencere ekranda tutulur
+    # (genislik 176 dp); X = buyutec merkezi + (50dp, -50dp), buyutec merkezi artinin 162 dp ustunde
+    ww = 176 * dp
+    wx = max(0.0, min(dw - ww, nx - ww / 2.0))
+    E.tap(int(wx + ww / 2.0 + 50 * dp), int(ny - 212 * dp))
+    time.sleep(3)
+    f3 = E.grab()
+    E.emit_image('u9_nisan_kapali', f3, scale=2)
+    if f2 is not None and f3 is not None and f2.shape == f3.shape:
+        fark = float(np.mean(np.abs(f2.astype(int) - f3.astype(int)).max(axis=2) > 30))
+        E.log('  [bilgi] nisangah kapaninca ekran farki: %%%.1f' % (fark * 100))
+        check('U9 nisangah kapandi (ekran degisti)', fark > 0.01, '%%%.2f' % (fark * 100))
+    check('U9 nisangah kapandi: servis calisiyor', E.service_up())
+    crash_free('U9 nisangah')
+    # --- yatay: servis calisirken dondur; etiketli kare ile servis durunca kare arasindaki fark = etiketler
+    _yatay(True)
+    time.sleep(12)
+    on = E.grab()
+    E.emit_image('u9_yatay', on, scale=2)
+    check('U9 yatay: servis calisiyor', E.service_up())
+    crash_free('U9 yatay')
+    E.adb('shell', 'am', 'force-stop', PKG)
+    time.sleep(3)
+    off = E.grab()
+    yatay = on is not None and on.shape[1] > on.shape[0]
+    check('U9 ekran yatay', yatay, str(None if on is None else on.shape))
+    if on is not None and off is not None and on.shape == off.shape:
+        nb = E.nblobs(E.cellmap(on, off, (0, 0, 0, 0)))
+        E.log('  [bilgi] yatayda etiket (blob, dugme dahil): %d' % nb)
+        check('U9 yatayda etiket var', nb >= 5, 'blob=%d' % nb)
+    kd = '/sdcard/Android/data/%s/files/kayit' % PKG
+    satir = [l for l in E.sh('cat %s/log.txt' % kd).splitlines() if re.match(r'k\d+\w\.png \d+x\d+', l)]
+    E.log('  [bilgi] kayit son satir: %s' % (satir[-1][:200] if satir else '-'))
+    _yatay(False)
+    time.sleep(4)
+
+
+APK_DENEY = os.environ.get('APK_DENEY', '/tmp/apks/deney.apk')
+DPKG = 'com.renkayirt.oyun.deney'
+
+
+def _probe_png(dest):
+    """Deney uygulamasinin son pencere goruntusunu (files/probe_last.png) ceker; numpy dizi ya da None."""
+    import subprocess
+    import numpy as np
+    from PIL import Image
+    for deneme in range(4):
+        try:
+            data = subprocess.run(['adb', 'exec-out', 'run-as', DPKG, 'cat', 'files/probe_last.png'],
+                                  capture_output=True, timeout=30).stdout
+            if data and data.startswith(b'\x89PNG'):
+                open(dest, 'wb').write(data)
+                return np.asarray(Image.open(dest).convert('RGB')).astype(int)
+        except Exception:  # noqa
+            E.log('  [bilgi] probe_last.png okunamadi (deneme %d): %s' % (deneme, traceback.format_exc()[-160:]))
+        time.sleep(0.7)
+    return None
+
+
+def deney_denemesi(w, h):
+    """BILGI (gecti/kaldi saymaz): erisilebilirlik ekran goruntusu bizim simgeleri iceriyor mu, ne kadar hizli?
+    (1) pencere (takeScreenshotOfWindow) ve (2) ekran (takeScreenshot): simgeler acikken ve kapaliyken (ana uygulama
+    durdurulunca) iki goruntu ayniysa TEMIZ. (3) hiz: farkli araliklarla saniyede kac goruntu, hata kodlari, sure."""
+    import numpy as np
+    E.log('\n########## U7: DENEY (erisilebilirlik ekran goruntusu; yalniz bilgi) ##########')
+    if not os.path.exists(APK_DENEY):
+        E.log('  [bilgi] deney APK yok, atlandi')
+        return
+    E.log(E.adb('install', '-r', APK_DENEY, timeout=180))
+    turkce_ayar(DPKG)
+    svc = DPKG + '/com.renkayirt.oyun.AccessProbeService'
+    E.sh('settings put secure enabled_accessibility_services %s' % svc)
+    E.sh('settings put secure accessibility_enabled 1')
+    time.sleep(4)
+    E.log('  [bilgi] erisilebilirlik: %s' % E.sh('settings get secure enabled_accessibility_services').strip())
+    disp = E.display_info()
+    ad = H.asset_adi(1, w, h)
+
+    def fark(a, b):
+        if a is None or b is None or a.shape != b.shape:
+            return None
+        d = np.abs(a.astype(int) - b.astype(int)).max(axis=2)
+        return round(100.0 * (d > 40).mean(), 2)
+
+    def karsilastir(mod):
+        E.adb('shell', 'am', 'force-stop', PKG)
+        H.sahne_resim(ad)
+        time.sleep(3)
+        ok = E.start_capture(disp)
+        E.log('  [bilgi] (%s) ana servis basladi: %s' % (mod, ok))
+        time.sleep(2)
+        H.sahne_resim(ad)
+        time.sleep(8)
+        E.sh('am broadcast -a com.renkayirt.oyun.deney.PROBE -p %s --el aralik 2000 --el sure 30000 --es mod %s' % (DPKG, mod))
+        time.sleep(7)
+        on = _probe_png('/tmp/probe_on_%s.png' % mod)
+        scr_on = E.grab()
+        E.adb('shell', 'am', 'force-stop', PKG)  # simgeler kalkar
+        time.sleep(5)
+        off = _probe_png('/tmp/probe_off_%s.png' % mod)
+        scr_off = E.grab()
+        fp, fs = fark(on, off), fark(scr_on, scr_off)
+        E.log('  [bilgi] (%s) boyut: %s / %s; simge acik-kapali farki: deney goruntusu %% %s, adb ekran %% %s'
+              % (mod, None if on is None else on.shape, None if off is None else off.shape, fp, fs))
+        if fp is None:
+            sonuc = 'BELIRSIZ (goruntu alinamadi)'
+        elif fs is not None and fs < 0.3:
+            sonuc = 'BELIRSIZ (adb ekraninda da simge farki yok)'
+        elif fp < 0.3:
+            sonuc = 'TEMIZ (bizim simgeler YOK)'
+        else:
+            sonuc = 'KIRLI (bizim simgeler VAR)'
+        E.log('DENEY-SONUC[%s]: %s' % (mod, sonuc))
+        time.sleep(31)  # tur bitsin
+
+    for mod in ('pencere', 'ekran'):
+        try:
+            karsilastir(mod)
+        except Exception:  # noqa
+            E.log('  [bilgi] karsilastirma hatasi (%s): %s' % (mod, traceback.format_exc()[-300:]))
+    # hiz olcumu (sahne on planda, ana uygulama kapali)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    for mod, aralik in (('pencere', 50), ('pencere', 150), ('pencere', 340), ('ekran', 50), ('ekran', 340)):
+        E.adb('logcat', '-c')
+        E.sh('am broadcast -a com.renkayirt.oyun.deney.PROBE -p %s --el aralik %d --el sure 8000 --es mod %s' % (DPKG, aralik, mod))
+        time.sleep(10)
+        oz = [l for l in E.adb('logcat', '-d', '-s', 'RenkProbe').splitlines() if 'OZET' in l]
+        E.log('DENEY-HIZ %s' % (oz[-1].split('OZET', 1)[1].strip() if oz else '(ozet yok) mod=%s aralik=%d' % (mod, aralik)))
+    E.sh('settings put secure enabled_accessibility_services null')
+    E.adb('uninstall', DPKG)
+
+
+APK_PLAY = os.environ.get('APK_PLAY', '/tmp/apks/play.apk')
+
+
+def play_denemesi(w, h):
+    """U8: Play surumu (erisilebilirlik kaynagi): MediaProjection izni OLMADAN simge geliyor mu, cokme yok mu."""
+    E.log('\n########## U8: PLAY (erisilebilirlik kaynagi) ##########')
+    if not os.path.exists(APK_PLAY):
+        E.log('  [bilgi] play APK yok, atlandi')
+        return
+    E.adb('shell', 'am', 'force-stop', PKG)
+    E.adb('uninstall', PKG)
+    E.log(E.adb('install', '-r', APK_PLAY, timeout=180))
+    turkce_ayar(PKG)
+    E.sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
+    E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
+    # Kurulumdan hemen sonra erisilebilirlik yoneticisi kendi (eski) listesini geri yazabiliyor: gorunene kadar yeniden yaz
+    for _ in range(4):
+        E.sh('settings put secure enabled_accessibility_services %s/com.renkayirt.oyun.RenkErisimService' % PKG)
+        E.sh('settings put secure accessibility_enabled 1')
+        time.sleep(5)
+        if 'RenkErisimService' in E.sh('settings get secure enabled_accessibility_services'):
+            break
+    E.log('  [bilgi] erisilebilirlik: %s' % E.sh('settings get secure enabled_accessibility_services').strip())
+    disp = E.display_info()
+    mask = E.hud_mask(disp)
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    base = E.grab()
+    E.adb('logcat', '-c')
+    E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t.startswith('2. Başlat (erişilebilirlik)'))
+    check('U8 Play: "2. Baslat (erisilebilirlik)" dugmesi', node is not None)
+    if node is None:
+        node2 = find_visible(w, h, lambda t: t.startswith('2. Erişilebilirliği aç'))
+        E.log('  [bilgi] servis bagli degil gibi (dugme: %s)' % (None if node2 is None else 'Erisilebilirligi ac'))
+        return
+    tap_node(node)
+    time.sleep(3)
+    check('U8 Play: servis basladi (izin penceresi olmadan)', E.service_up())
+    H.sahne_resim(ad)
+    t0 = time.time()
+    ilk = None
+    last = None
+    while time.time() - t0 < 30:
+        f = E.grab()
+        if f is None:
+            continue
+        last = f
+        if ilk is None and base is not None and E.nblobs(E.cellmap(f, base, mask)) >= 3:
+            ilk = round(time.time() - t0, 1)
+        time.sleep(1.3)
+    blobs = E.nblobs(E.cellmap(last, base, mask)) if (last is not None and base is not None) else None
+    E.log('  [bilgi] U8 ilk simge: %s sn; 30 sn sonunda simge (blob): %s' % (ilk, blobs))
+    check('U8 Play: simge geldi (erisilebilirlik kaynagi)', ilk is not None, 'ilk=%s blob=%s' % (ilk, blobs))
+    check('U8 Play: servis hala calisiyor', E.service_up())
+    crash_free('U8')
+    E.adb('shell', 'am', 'force-stop', PKG)
+    E.sh('settings put secure enabled_accessibility_services null')
+
+
 def main():
     w, h = (int(v) for v in BOYUT.split('x'))
     E.log('=== ARAYUZ DENEMESI: boyut=%s yogunluk=%d ===' % (BOYUT, YOGUNLUK))
@@ -351,11 +615,12 @@ def main():
     E.log(E.adb('install', '-r', SAHNE_APK, timeout=180))
     E.adb('uninstall', PKG)
     E.log(E.adb('install', '-r', APK_YENI, timeout=180))
+    turkce_ayar(PKG)
     E.sh('pm grant %s android.permission.POST_NOTIFICATIONS' % PKG)
     E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
     E.sh('appops set %s PROJECT_MEDIA allow' % PKG)
     E.adb('logcat', '-c')
-    for adim in (ui_denemesi, servis_denemesi):
+    for adim in (ui_denemesi, servis_denemesi, yatay_nisan_denemesi, deney_denemesi, play_denemesi):
         try:
             adim(w, h)
         except Exception:  # noqa

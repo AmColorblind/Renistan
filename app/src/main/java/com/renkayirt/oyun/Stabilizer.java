@@ -349,6 +349,39 @@ final class Stabilizer {
         for (Track t : tracks) {
             if (t.hits >= CONFIRM) out.add(new Detector.Item(t.x, t.y, t.w, t.h, t.cls, t.ball));
         }
+        return dropNested(out);
+    }
+
+    /**
+     * Ayni renkten ic ice etiketleri tek etikete indirir: bir kutunun alaninin en az %60'i ayni sinifli daha buyuk bir
+     * kutunun icindeyse kucugu gosterilmez (izi silinmez, yalniz cizilmez). Sebep: genis karolarda kendi simgemiz karonun
+     * ortasini kapatinca sol/sag artiklar ayri karo sanilip "MOR MOR MOR" gibi 2-3 etiket cikiyordu (zip 5 Aralik 13:47:
+     * kayittaki 573 ust uste ciftin 571'i bu kuralla gider, Karmasik modda hicbir sey silinmez). Ayni sinif oldugu icin
+     * bilgi kaybi yok. Toplar (ball) bu kurala girmez.
+     */
+    static List<Detector.Item> dropNested(List<Detector.Item> in) {
+        int n = in.size();
+        if (n < 2) return in;
+        boolean[] drop = new boolean[n];
+        boolean any = false;
+        for (int i = 0; i < n; i++) {
+            Detector.Item a = in.get(i);
+            if (a.ball) continue;
+            float areaA = a.w * a.h;
+            for (int j = 0; j < n && !drop[i]; j++) {
+                if (i == j) continue;
+                Detector.Item b = in.get(j);
+                if (b.ball || b.cls != a.cls) continue;
+                float areaB = b.w * b.h;
+                if (areaA > areaB || (areaA == areaB && i < j)) continue; // a kucuk olan olmali (esitse sonraki silinir)
+                float iw = Math.min(a.x + a.w / 2f, b.x + b.w / 2f) - Math.max(a.x - a.w / 2f, b.x - b.w / 2f);
+                float ih = Math.min(a.y + a.h / 2f, b.y + b.h / 2f) - Math.max(a.y - a.h / 2f, b.y - b.h / 2f);
+                if (iw > 0f && ih > 0f && iw * ih >= 0.6f * areaA) { drop[i] = true; any = true; }
+            }
+        }
+        if (!any) return in;
+        List<Detector.Item> out = new ArrayList<Detector.Item>(n);
+        for (int i = 0; i < n; i++) if (!drop[i]) out.add(in.get(i));
         return out;
     }
 }

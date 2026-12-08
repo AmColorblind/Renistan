@@ -29,6 +29,7 @@ import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -43,9 +44,17 @@ import java.util.Collections;
 import java.util.List;
 
 /** Ekrani kucuk boyutta yakalar, renkleri bulur, ust katmana semboller cizer. */
-public class CaptureService extends Service {
+public class CaptureService extends Service implements NisanView.Host {
 
     static final String ACTION_STOP = "com.renkayirt.oyun.STOP";
+    /** Erisilebilirlik kaynagiyla basla (Play surumu): MediaProjection izni sorulmaz, kareyi ErisimKoprusu verir. */
+    static final String ACTION_ERISIM = "com.renkayirt.oyun.ERISIM";
+    /** Nisangahi ac (ayar ekranindaki dugme): suruklenebilir arti + buyutec; acikken etiketler gizlenir. */
+    static final String ACTION_NISAN = "com.renkayirt.oyun.NISAN";
+    /** Servis calisiyor mu (ayar ekrani nisangah dugmesi icin). */
+    static volatile boolean running;
+    /** Erisilebilirlik pencere goruntusu saniyede en fazla ~3 (Android 12+ sinir): iki istek arasi en az bu kadar. */
+    private static final long ERISIM_MIN_GAP_MS = 340;
     private static final String CHANNEL = "renkayirt";
     private static final int CAP_W = 360;
     // Guc tasarrufu modu varsayilan olarak acik (calismayan telefonda kendini kapatir)
@@ -73,6 +82,7 @@ public class CaptureService extends Service {
     private boolean lastPhoto;           // onceki taramanin modu (mod degisince eski simgeler silinir)
     private int pendTries;               // ekran sabitken onay bekleyen simgeler icin yapilan ek tarama sayisi
     private int lastBadge;
+    private boolean lastMeasure;        // onceki taramada olcum gorunumu acik miydi
     private boolean lastPlate;           // onceki taramadaki simge zemini (cerceve / plaka)
     private SharedPreferences prefs;
     private int capW;
@@ -104,11 +114,32 @@ public class CaptureService extends Service {
     private float lastSf = -1f;
     private long lastProc;
     private boolean destroyed;
+    private boolean erisim;          // kare kaynagi erisilebilirlik (MediaProjection yok)
+    private boolean erisimBusy;      // istek yolda
+    private long erisimLastReq;
+    private int erisimFails;
+    private boolean erisimClean;     // son erisilebilirlik karesinde bizim katman yok mu (Android 14+ pencere goruntusu)
     private volatile boolean symbolsOn = true;
     private volatile float[] discsA = new float[0];
     private volatile float[] discsB = new float[0];
     private final Stabilizer stabilizer = new Stabilizer();
     private volatile boolean resetStab;
+
+    // Nisangah (ui is parcacigi pencereyi, bg is parcacigi okumayi yapar)
+    private NisanView nisan;
+    private WindowManager.LayoutParams nisanParams;
+    private volatile boolean nisanOn;
+    private volatile float nisanX = -1f, nisanY = -1f;  // artinin ekrandaki yeri (gercek px)
+    private long lastNisan;
+    private int lastNisanHash, lastNisanPx = -1, lastNisanPy = -1;
+    // Ekran donunce (yatay / dikey) yakalama boyutu yeniden kurulur
+    private DisplayManager.DisplayListener dispListener;
+    private final Runnable rotateRun = new Runnable() {
+        @Override
+        public void run() {
+            checkRotation();
+        }
+    };
 
     // Olcum yazisi (dugmenin yaninda): tarama suresi, okuma suresi, tarama/sn, kare/sn, bekleme
     private int btnSize;
@@ -186,7 +217,15 @@ public class CaptureService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (intent == null || projection != null) return START_NOT_STICKY;
+        if (intent != null && ACTION_NISAN.equals(intent.getAction())) {
+            if (wm != null && (projection != null || erisim)) openNisan();
+            return START_NOT_STICKY;
+        }
+        if (intent == null || projection != null || erisim) return START_NOT_STICKY;
+        if (ACTION_ERISIM.equals(intent.getAction())) {
+            startErisim();
+            return START_NOT_STICKY;
+        }
         try {
             startForegroundNow();
             int code = intent.getIntExtra("code", 0);
@@ -196,6 +235,7 @@ public class CaptureService extends Service {
                 return START_NOT_STICKY;
             }
             prefs = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            Dil.load(prefs);
             thread = new HandlerThread("renkayirt-yakala", Process.THREAD_PRIORITY_BACKGROUND);
             thread.start();
             bg = new Handler(thread.getLooper());
@@ -217,37 +257,388 @@ public class CaptureService extends Service {
             power = (PowerManager) getSystemService(Context.POWER_SERVICE);
             DisplayMetrics dm = new DisplayMetrics();
             getRealMetrics(dm);
-            realW = dm.widthPixels;
-            realH = dm.heightPixels;
-            capW = CAP_W;
-            capH = Math.max(100, Math.round(realH * (float) CAP_W / realW));
-            pixels = new int[capW * capH];
-            rowBuf = new int[capW];
-            detector = new Detector(capW, capH);
-            photoDetector = new PhotoDetector(capW, capH);
-            clock = new ChangeClock(capW, capH);
-            stabilizer.setProbe(clock);
+            setupSize(dm);
 
             addOverlay();
             addButton();
             statLastTick = SystemClock.uptimeMillis();
             bg.postDelayed(statsRun, 1000);
 
-            reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
-            reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
-                @Override
-                public void onImageAvailable(ImageReader r) {
-                    onFrame(r);
-                }
-            }, bg);
+            reader = newReader();
             readerSurface = reader.getSurface();
             virtualDisplay = projection.createVirtualDisplay("RenkAyirt", capW, capH, dm.densityDpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, readerSurface, null, bg);
+            watchRotation();
+            running = true;
         } catch (Exception e) {
-            Toast.makeText(this, "Başlatılamadı: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, Dil.t("Başlatılamadı: ", "Could not start: ") + e.getClass().getSimpleName(),
+                    Toast.LENGTH_LONG).show();
             stopSelf();
         }
         return START_NOT_STICKY;
+    }
+
+    /** Erisilebilirlik kaynagi: MediaProjection yok; kareler ErisimKoprusu'ndan, en fazla ~3/sn. */
+    private void startErisim() {
+        try {
+            if (ErisimKoprusu.provider == null) {
+                Toast.makeText(this, Dil.t("Erişilebilirlik servisi açık değil", "The accessibility service is off"),
+                        Toast.LENGTH_LONG).show();
+                stopSelf();
+                return;
+            }
+            erisim = true;
+            prefs = getSharedPreferences("ayar", Context.MODE_PRIVATE);
+            Dil.load(prefs);
+            thread = new HandlerThread("renkayirt-yakala", Process.THREAD_PRIORITY_BACKGROUND);
+            thread.start();
+            bg = new Handler(thread.getLooper());
+            wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+            power = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            DisplayMetrics dm = new DisplayMetrics();
+            getRealMetrics(dm);
+            setupSize(dm);
+            addOverlay();
+            addButton();
+            statLastTick = SystemClock.uptimeMillis();
+            bg.postDelayed(statsRun, 1000);
+            bg.post(erisimRun);
+            watchRotation();
+            running = true;
+        } catch (Exception e) {
+            Toast.makeText(this, Dil.t("Başlatılamadı: ", "Could not start: ") + e.getClass().getSimpleName(),
+                    Toast.LENGTH_LONG).show();
+            stopSelf();
+        }
+    }
+
+    /** Erisilebilirlik dongusu (bg): tarama araligi gelince bir kare ister; kare gelince ortak isleme gider. */
+    private final Runnable erisimRun = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed || !erisim) return;
+            long now = SystemClock.uptimeMillis();
+            long wait = Math.max(ERISIM_MIN_GAP_MS, curGap > 0 ? curGap : ERISIM_MIN_GAP_MS);
+            if (!symbolsOn && !nisanOn) wait = 500;
+            ErisimKoprusu.Provider pv = ErisimKoprusu.provider;
+            if (pv == null) {
+                // servis kapandi (kullanici kapatti ya da sistem): dur
+                stopSelf();
+                return;
+            }
+            if (!erisimBusy && now - erisimLastReq >= wait && (symbolsOn || nisanOn) && (power == null || power.isInteractive())) {
+                erisimBusy = true;
+                erisimLastReq = now;
+                try {
+                    pv.request(capW, capH, realW, realH, new ErisimKoprusu.Sink() {
+                        @Override
+                        public void onFrame(final int[] argb, final boolean clean, final int vx0, final int vy0, final int vx1,
+                                            final int vy1, String why) {
+                            Handler h = bg;
+                            if (h == null) return;
+                            h.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    erisimBusy = false;
+                                    if (destroyed) return;
+                                    if (argb == null) {
+                                        erisimFails++;
+                                        return;
+                                    }
+                                    erisimFails = 0;
+                                    erisimClean = clean;
+                                    photoDetector.setValidArea(vx0, vy0, vx1, vy1);
+                                    processCommon(null, argb);
+                                }
+                            });
+                        }
+                    });
+                } catch (Throwable t) {
+                    erisimBusy = false;
+                }
+            }
+            if (erisimBusy && now - erisimLastReq > 4000) erisimBusy = false; // yanit gelmedi: yeniden dene
+            Handler h = bg;
+            if (h != null) h.postDelayed(this, 60);
+        }
+    };
+
+    /** Yakalama boyutu: kisa kenar CAP_W piksel (dikeyde genislik 360, yatayda yukseklik 360); detektorler yeniden kurulur. */
+    private void setupSize(DisplayMetrics dm) {
+        realW = dm.widthPixels;
+        realH = dm.heightPixels;
+        float sc = CAP_W / (float) Math.max(1, Math.min(realW, realH));
+        capW = Math.max(100, Math.round(realW * sc));
+        capH = Math.max(100, Math.round(realH * sc));
+        pixels = new int[capW * capH];
+        rowBuf = new int[capW];
+        detector = new Detector(capW, capH);
+        photoDetector = new PhotoDetector(capW, capH);
+        clock = new ChangeClock(capW, capH);
+        stabilizer.reset();
+        stabilizer.setProbe(clock);
+    }
+
+    private ImageReader newReader() {
+        ImageReader r = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
+        r.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
+            @Override
+            public void onImageAvailable(ImageReader ir) {
+                if (ir == reader) onFrame(ir);
+            }
+        }, bg);
+        return r;
+    }
+
+    /** Ekran donunce haber al (bg). Yedek olarak statsTick de saniyede bir bakar. */
+    private void watchRotation() {
+        try {
+            DisplayManager dmg = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+            dispListener = new DisplayManager.DisplayListener() {
+                @Override
+                public void onDisplayAdded(int id) { }
+
+                @Override
+                public void onDisplayRemoved(int id) { }
+
+                @Override
+                public void onDisplayChanged(int id) {
+                    Handler h = bg;
+                    if (id == Display.DEFAULT_DISPLAY && h != null) {
+                        h.removeCallbacks(rotateRun);
+                        h.postDelayed(rotateRun, 150);
+                    }
+                }
+            };
+            dmg.registerDisplayListener(dispListener, bg);
+        } catch (Exception e) {
+            dispListener = null;
+        }
+    }
+
+    /**
+     * Yatay / dikey (bg): ekran boyutu degistiyse yakalamayi yeni boyutta yeniden kurar. Etiketler silinir, ekran oturunca
+     * yeniden taranir. MediaProjection: ayni sanal ekran resize + yeni ImageReader (Android 14+ ikinci createVirtualDisplay
+     * yasak). Erisilebilirlik: sonraki istek yeni boyutla gider.
+     */
+    private void checkRotation() {
+        if (destroyed || wm == null || overlay == null) return;
+        DisplayMetrics dm = new DisplayMetrics();
+        try {
+            getRealMetrics(dm);
+        } catch (Exception e) {
+            return;
+        }
+        if (dm.widthPixels <= 0 || dm.heightPixels <= 0 || (dm.widthPixels == realW && dm.heightPixels == realH)) return;
+        setupSize(dm);
+        clearAll();
+        gateOpen = false;
+        gateCalm = 0;
+        gateTries = 0;
+        needRef = true;
+        lastNisanHash = 0;
+        lastNisanPx = -1;
+        overlay.setScreen(realW, realH);
+        overlay.setAreas(null);
+        if (virtualDisplay != null) {
+            ImageReader old = reader;
+            try {
+                reader = newReader();
+                readerSurface = reader.getSurface();
+                virtualDisplay.resize(capW, capH, dm.densityDpi);
+                if (!paused) virtualDisplay.setSurface(readerSurface);
+            } catch (Exception e) {
+                // yoksay: sonraki saniye yeniden denenmez (boyut guncellendi); kareler boyut kontrolunden gecmez
+            }
+            if (old != null && old != reader) {
+                try {
+                    old.setOnImageAvailableListener(null, null);
+                    old.close();
+                } catch (Exception e) {
+                    // yoksay
+                }
+            }
+        }
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                clampWindows();
+            }
+        });
+    }
+
+    /** Dondurmeden sonra dugme ve nisangah ekranin disinda kalmasin (ui). */
+    private void clampWindows() {
+        if (destroyed || wm == null) return;
+        if (button != null && buttonParams != null) {
+            buttonParams.x = Math.max(0, Math.min(buttonParams.x, realW - btnSize));
+            buttonParams.y = Math.max(0, Math.min(buttonParams.y, realH - btnSize));
+            try {
+                wm.updateViewLayout(button, buttonParams);
+            } catch (Exception e) {
+                // yoksay
+            }
+        }
+        if (nisan != null) placeNisan(nisanX, nisanY);
+    }
+
+    // ---- Nisangah ----
+
+    /** Nisangahi ac (ui): ekranin ortasinda; etiketler gizlenir, tarama durur, yalniz arti noktasi okunur. */
+    private void openNisan() {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                if (destroyed || wm == null) return;
+                if (nisan == null) {
+                    nisan = new NisanView(CaptureService.this, CaptureService.this);
+                    nisanParams = new WindowManager.LayoutParams(nisan.widthPx(), nisan.heightPx(),
+                            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                            PixelFormat.TRANSLUCENT);
+                    nisanParams.gravity = Gravity.TOP | Gravity.START;
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        nisanParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    }
+                    nisanX = realW / 2f;
+                    nisanY = realH * 0.55f;
+                    boolean f = NisanView.wantFlip(nisanY, getResources().getDisplayMetrics().density);
+                    nisan.setFlip(f);
+                    int ww = nisan.widthPx();
+                    int wx = Math.max(0, Math.min(Math.max(0, realW - ww), Math.round(nisanX - ww / 2f)));
+                    nisan.setCrossX(nisanX - wx);
+                    nisanParams.x = wx;
+                    nisanParams.y = Math.round(nisanY - nisan.crossOffY(f));
+                    try {
+                        wm.addView(nisan, nisanParams);
+                    } catch (Exception e) {
+                        nisan = null;
+                        return;
+                    }
+                }
+                nisanOn = true;
+                final Handler h = bg;
+                if (h != null) {
+                    h.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            // etiketleri gizle (pencere ve etiketler okunan goruntuye girmesin)
+                            clearAll();
+                            overlay.setAreas(null);
+                            lastNisanHash = 0;
+                            lastNisanPx = -1;
+                            if (paused) doResume();
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    @Override
+    public void nisanMove(float dx, float dy) {
+        placeNisan(nisanX + dx, nisanY + dy);
+    }
+
+    /** Artiyi ekrandaki (x, y) noktasina koyar (ui); pencere buna gore yerlesir, ust kenarda duzen ters doner. */
+    private void placeNisan(float x, float y) {
+        if (nisan == null || nisanParams == null || wm == null) return;
+        x = Math.max(0f, Math.min(realW - 1f, x));
+        y = Math.max(0f, Math.min(realH - 1f, y));
+        nisanX = x;
+        nisanY = y;
+        boolean f = NisanView.wantFlip(y, getResources().getDisplayMetrics().density);
+        nisan.setFlip(f);
+        int ww = nisan.widthPx();
+        int wx = Math.round(x - ww / 2f);
+        wx = Math.max(0, Math.min(Math.max(0, realW - ww), wx)); // pencere (buyutec) ekranda kalsin
+        nisan.setCrossX(x - wx);
+        nisanParams.x = wx;
+        nisanParams.y = Math.round(y - nisan.crossOffY(f));
+        try {
+            wm.updateViewLayout(nisan, nisanParams);
+        } catch (Exception e) {
+            // yoksay
+        }
+    }
+
+    @Override
+    public void nisanClose() {
+        nisanOn = false;
+        if (nisan != null && wm != null) {
+            try {
+                wm.removeView(nisan);
+            } catch (Exception e) {
+                // yoksay
+            }
+        }
+        nisan = null;
+        needRef = true;
+        Handler h = bg;
+        if (h != null) {
+            h.post(new Runnable() {
+                @Override
+                public void run() {
+                    gateOpen = false; // etiketler ekran oturunca sifirdan
+                    gateCalm = 0;
+                    gateTries = 0;
+                }
+            });
+        }
+    }
+
+    /**
+     * Nisangah karesi (bg): arti noktasinin cevresini (ZN x ZN yakalama pikseli) buyutece, ortadaki 3x3'un ortalama
+     * rengini ada cevirir. Bolge ve nokta degismediyse cizim yenilenmez (kendi cizimimiz yeni kare uretip donguye girmesin).
+     */
+    private void nisanFrame(Image img, int[] argb) {
+        NisanView nv = nisan;
+        if (nv == null) return;
+        int cw = capW, ch = capH;
+        int px = Math.round(nisanX * (float) cw / realW), py = Math.round(nisanY * (float) ch / realH);
+        int[] z = new int[NisanView.ZN * NisanView.ZN];
+        IntBuffer ib = null;
+        int rowInts = cw;
+        if (img != null) {
+            Image.Plane plane = img.getPlanes()[0];
+            ByteBuffer buf = plane.getBuffer();
+            buf.order(ByteOrder.nativeOrder());
+            ib = buf.asIntBuffer();
+            rowInts = plane.getRowStride() / 4;
+        }
+        int sr = 0, sg = 0, sb = 0, sn = 0, hash = 17;
+        for (int j = -NisanView.ZR; j <= NisanView.ZR; j++) {
+            int y = py + j;
+            for (int i = -NisanView.ZR; i <= NisanView.ZR; i++) {
+                int x = px + i;
+                int v = 0xFF000000;
+                if (x >= 0 && y >= 0 && x < cw && y < ch) {
+                    if (ib != null) {
+                        int raw = ib.get(y * rowInts + x); // bellekte R,G,B,A: int olarak A B G R
+                        v = 0xFF000000 | (raw & 0xFF00) | ((raw & 0xFF) << 16) | ((raw >> 16) & 0xFF);
+                    } else {
+                        v = argb[y * cw + x] | 0xFF000000;
+                    }
+                    if (i >= -1 && i <= 1 && j >= -1 && j <= 1) {
+                        sr += (v >> 16) & 255;
+                        sg += (v >> 8) & 255;
+                        sb += v & 255;
+                        sn++;
+                    }
+                }
+                z[(j + NisanView.ZR) * NisanView.ZN + (i + NisanView.ZR)] = v;
+                hash = hash * 31 + v;
+            }
+        }
+        if (hash == lastNisanHash && px == lastNisanPx && py == lastNisanPy) return;
+        lastNisanHash = hash;
+        lastNisanPx = px;
+        lastNisanPy = py;
+        int cls = 0;
+        if (sn > 0) cls = PhotoDetector.classOf(((sr / sn) << 16) | ((sg / sn) << 8) | (sb / sn));
+        nv.setData(z, cls);
     }
 
     @SuppressWarnings("deprecation")
@@ -267,8 +658,8 @@ public class CaptureService extends Service {
         stop.setAction(ACTION_STOP);
         PendingIntent pi = PendingIntent.getService(this, 0, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("RenkAyırt çalışıyor")
-                .setContentText("Durdurmak için bu bildirime dokun")
+                .setContentTitle(Dil.t("RenkAyırt çalışıyor", "RenkAyırt is running"))
+                .setContentText(Dil.t("Durdurmak için bu bildirime dokun", "Tap this notification to stop"))
                 .setSmallIcon(android.R.drawable.ic_menu_view)
                 .setContentIntent(pi)
                 .build();
@@ -302,7 +693,7 @@ public class CaptureService extends Service {
     private void addButton() {
         int size = Math.round(52 * getResources().getDisplayMetrics().density);
         btnSize = size;
-        showStats = prefs.getBoolean("olcum", true);
+        showStats = prefs.getBoolean("olcum", false);
         appliedWf = showStats ? PANEL_TOTAL : 1f;
         buttonParams = new WindowManager.LayoutParams(Math.round(size * appliedWf), size,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -350,8 +741,9 @@ public class CaptureService extends Service {
                 ui.post(new Runnable() {
                     @Override
                     public void run() {
-                        Toast.makeText(CaptureService.this,
+                        Toast.makeText(CaptureService.this, Dil.t(
                                 "Ekran yakalama durdu (başka bir ekran kaydı olabilir). Uygulamayı açıp 2. adımla yeniden başlat.",
+                                "Screen capture stopped (maybe another screen recording). Open the app and start again with step 2."),
                                 Toast.LENGTH_LONG).show();
                     }
                 });
@@ -386,6 +778,16 @@ public class CaptureService extends Service {
         long now = SystemClock.uptimeMillis();
         long el = Math.max(1, now - statLastTick);
         statLastTick = now;
+        boolean wasEn = Dil.en;
+        Dil.load(prefs);
+        if (wasEn != Dil.en) {
+            // dil degisti: cizili etiketler ve nisangah yeni dilde yeniden cizilsin (ekran sabitse tarama yok)
+            OverlayView ov = overlay;
+            if (ov != null) ov.postInvalidate();
+            NisanView nv = nisan;
+            if (nv != null) nv.postInvalidate();
+        }
+        checkRotation(); // dondurme dinleyicisi kacirirsa yedek
         checkLost();
         if (statScans > 0) lastDet = String.format(java.util.Locale.US, "%.1f", statDetNs / 1e6f / statScans);
         String last = "-";
@@ -433,6 +835,7 @@ public class CaptureService extends Service {
         }
         if (recorder != null) {
             recorder.stat(statLines);
+            recorder.settings(recSettings());
             if (flickNow) recorder.event();
         }
         statFrames = 0;
@@ -442,7 +845,7 @@ public class CaptureService extends Service {
             @Override
             public void run() {
                 if (destroyed || button == null) return;
-                showStats = prefs.getBoolean("olcum", true);
+                showStats = prefs.getBoolean("olcum", false);
                 // olcum acik: iki kutu; yalniz uyari: tek kutu; ikisi de yok: sadece dugme
                 float wf = showStats ? PANEL_TOTAL : (lost ? PANEL_W : 1f);
                 if (wf != appliedWf) {
@@ -538,8 +941,8 @@ public class CaptureService extends Service {
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
-                Toast.makeText(CaptureService.this,
-                        "Güç tasarrufu modu bu telefonda çalışmadı, kapattım", Toast.LENGTH_LONG).show();
+                Toast.makeText(CaptureService.this, Dil.t("Güç tasarrufu modu bu telefonda çalışmadı, kapattım",
+                        "Power saving mode did not work on this phone, turned it off"), Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -554,7 +957,7 @@ public class CaptureService extends Service {
         }
         if (!saveMode || saveBroken || destroyed || virtualDisplay == null || paused) return;
         long delay;
-        if (!symbolsOn) {
+        if (!symbolsOn && !nisanOn) {
             delay = 500;
         } else {
             delay = Math.max(40, curGap - (SystemClock.uptimeMillis() - lastProc));
@@ -571,9 +974,42 @@ public class CaptureService extends Service {
     }
 
     void openSettings() {
+        Handler h = bg;
+        if (h != null && symbolsOn) {
+            // once son taramanin dondurulmus kopyasi (olcum goruntusu), sonra ayar ekrani; ayni is parcaciginda (tarama ile yarismaz)
+            h.post(new Runnable() {
+                @Override
+                public void run() {
+                    takeSnapshot();
+                    startSettings();
+                }
+            });
+        } else {
+            startSettings();
+        }
+    }
+
+    private void startSettings() {
         Intent i = new Intent(this, MainActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(i);
+    }
+
+    /** Olcum goruntusu: son yakalanan kare + alan haritasi + gosterilen etiketler (bg is parcacigi). */
+    private void takeSnapshot() {
+        try {
+            int[] p = pixels;
+            if (p == null || capW <= 0 || capH <= 0) return;
+            boolean photo = prefs.getInt("mod", 0) == 1;
+            int[] geo = new int[4];
+            int[] lab = photo && photoDetector != null ? photoDetector.regionMap(geo) : null;
+            Snapshot.last = new Snapshot(capW, capH, p.clone(), photo, geo, lab,
+                    new java.util.ArrayList<Detector.Item>(lastItems),
+                    SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE)), prefs.getInt("zemin", 0) == 1,
+                    Detector.clampSize(prefs.getInt("boyut", 100)) / 100f, System.currentTimeMillis());
+        } catch (Throwable t) {
+            // olcum goruntusu yalniz yardimci; hata taramayi durdurmasin
+        }
     }
 
     /** Pil sicakligini olcum yazisi icin metne cevirir, ornegin " 41.2°". Okunamazsa bos metin dondurur. */
@@ -591,10 +1027,24 @@ public class CaptureService extends Service {
     }
 
     /** Test kaydinin baslik satiri: cihaz, ekran ve ayarlar (durum.txt). */
+    /** Kayit sirasinda degisebilen ayarlar (degisince durum.txt'ye yeni satir yazilir). */
+    private String recSettings() {
+        return "mod=" + prefs.getInt("mod", 0) + " hizk=" + prefs.getInt("hizk", 0)
+                + " yogun=" + prefs.getInt("yogun", PhotoDetector.MID) + " stil=" + prefs.getInt("stil", SymbolPainter.STYLE_CODE)
+                + " boyut=" + prefs.getInt("boyut", 100) + " zemin=" + prefs.getInt("zemin", 0)
+                + " sabit=" + (prefs.getBoolean("sabit", true) ? 1 : 0)
+                + " tasarruf=" + (prefs.getBoolean("tasarruf", SAVE_DEFAULT) ? 1 : 0)
+                + " olcum=" + (prefs.getBoolean("olcum", false) ? 1 : 0)
+                + " avci=" + prefs.getInt("avci", -1);
+    }
+
     private String recHeader() {
         StringBuilder b = new StringBuilder();
         try {
+            String ver = "?";
+            try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
             b.append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" sdk=").append(Build.VERSION.SDK_INT)
+                    .append(" surum=").append(ver)
                     .append(" yakalama=").append(capW).append('x').append(capH).append(" ekran=").append(realW).append('x').append(realH)
                     .append(" yogunluk=").append(getResources().getDisplayMetrics().density)
                     .append(" genisRenk=").append(getResources().getConfiguration().isScreenWideColorGamut())
@@ -677,14 +1127,36 @@ public class CaptureService extends Service {
     /** Dondurur: kare alindi mi (alindiysa tasarruf modu durdurma karari verir). */
     private boolean processFrame(ImageReader r) {
         Image img = null;
-        boolean got = false;
         try {
             img = r.acquireLatestImage();
             if (img == null) return false;
-            got = true;
+            processCommon(img, null);
+            return true;
+        } catch (Exception e) {
+            return true;
+        } finally {
+            if (img != null) img.close();
+        }
+    }
+
+    /** Ortak tarama: kare ya MediaProjection'dan (img) ya erisilebilirlikten (argb, capW x capH ARGB) gelir. */
+    private void processCommon(Image img, int[] argb) {
+        try {
             statFrames++;
+            // ekran dondu: eski boyuttaki kare (yolda kalmis) atlanir
+            if (img != null && (img.getWidth() != capW || img.getHeight() != capH)) return;
+            if (argb != null && argb.length != capW * capH) return;
+            if (nisanOn) {
+                long nt = SystemClock.uptimeMillis();
+                if (nt - lastNisan >= 70) {
+                    lastNisan = nt;
+                    nisanFrame(img, argb);
+                }
+                return;
+            }
             saveMode = prefs.getBoolean("tasarruf", SAVE_DEFAULT);
             boolean photo = prefs.getInt("mod", 0) == 1;
+            PhotoDetector.sticky = prefs.getBoolean("sabit", true); // deneme: sinirdaki renkte eski etiketi tut
             // Basit: hep ayni hiz. Karmasik: Normal ya da Asiri (video gibi hizli degisen ekranlar icin). Ekran degismiyorsa
             // zaten tarama yapilmaz (atlama), bu yuzden hiz yalnizca degisen ekranda isi/pili etkiler.
             boolean extreme = photo && prefs.getInt("hizk", 0) == 1;
@@ -702,9 +1174,9 @@ public class CaptureService extends Service {
             gap *= heatMult; // telefon isindiysa ya da pil azsa yavasla
             gap = Math.max(gap, lastCostMs * capMul); // islemci en fazla yaklasik %25 (Asiri: %33) mesgul olsun
             curGap = gap;
-            if (now - lastProc < gap) return true;
+            if (now - lastProc < gap) return;
             lastProc = now;
-            if (!symbolsOn) return true;
+            if (!symbolsOn) return;
             if (photo != lastPhoto) {
                 // mod degisti: eski simgeleri, izleri ve ekran ozetini sil
                 lastPhoto = photo;
@@ -734,11 +1206,15 @@ public class CaptureService extends Service {
             }
             long t0 = now;
 
-            Image.Plane plane = img.getPlanes()[0];
-            ByteBuffer buf = plane.getBuffer();
-            buf.order(ByteOrder.nativeOrder());
-            IntBuffer ib = buf.asIntBuffer();
-            int rowInts = plane.getRowStride() / 4;
+            IntBuffer ib = null;
+            int rowInts = capW;
+            if (img != null) {
+                Image.Plane plane = img.getPlanes()[0];
+                ByteBuffer buf = plane.getBuffer();
+                buf.order(ByteOrder.nativeOrder());
+                ib = buf.asIntBuffer();
+                rowInts = plane.getRowStride() / 4;
+            }
             // Olcum yazisi her saniye degisir; dugme bolgesi "ekran degisti mi" kontrolune girmesin
             int bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
             if (btnScrW > 0) {
@@ -748,20 +1224,26 @@ public class CaptureService extends Service {
                 by1 = Math.min(capH, (int) Math.ceil((btnScrY + btnScrH) * (float) capH / realH) + 1);
             }
             int firstRow = photo ? photoDetector.firstRow() : detector.firstRow();
-            for (int y = firstRow; y < capH; y++) {
-                ib.position(y * rowInts);
-                ib.get(rowBuf, 0, capW);
-                int o = y * capW;
-                for (int x = 0; x < capW; x++) {
-                    int v = rowBuf[x]; // bellekte R,G,B,A sirasi: int olarak A B G R
-                    int px = 0xFF000000 | (v & 0xFF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF);
-                    pixels[o + x] = px;
+            if (ib != null) {
+                for (int y = firstRow; y < capH; y++) {
+                    ib.position(y * rowInts);
+                    ib.get(rowBuf, 0, capW);
+                    int o = y * capW;
+                    for (int x = 0; x < capW; x++) {
+                        int v = rowBuf[x]; // bellekte R,G,B,A sirasi: int olarak A B G R
+                        int px = 0xFF000000 | (v & 0xFF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF);
+                        pixels[o + x] = px;
+                    }
                 }
+            } else {
+                int from = firstRow * capW;
+                System.arraycopy(argb, from, pixels, from, capW * capH - from);
             }
             TestRecorder rec = recorder;
             boolean recGrab = false;
             if (rec != null) { // test kaydi: bu karenin tamami (tarama sonucuyla birlikte commit edilir)
-                rec.grab(ib, rowInts, capW, capH, rowBuf);
+                if (ib != null) rec.grab(ib, rowInts, capW, capH, rowBuf);
+                else rec.grabPixels(argb, capW, capH);
                 recGrab = true;
             }
             // Ekran degisti mi: son bilinen kareyle karsilastir (kendi simgelerimizin degisen yerleri ve dugme bolgesi haric)
@@ -772,7 +1254,7 @@ public class CaptureService extends Service {
                 // Tek bozuk / siyah kare (ornegin yakalama yeniden baglanirken) tum simgeleri silmesin: gercek ekran degisimi
                 // birkac kare surer. Ust uste 2 karede (siyah kareyse 4) buyuk degisim varsa sil; ilk karede referansa dokunmadan bekle.
                 bigSeen++;
-                if (bigSeen < (clock.blank(pixels) ? 4 : 2)) return true;
+                if (bigSeen < (clock.blank(pixels) ? 4 : 2)) return;
                 bigSeen = 0;
                 clearAll(); // ekran bastan sona degisiyor: eski simgeler artik yanlis, sifirdan basla
                 gateOpen = false;
@@ -791,7 +1273,7 @@ public class CaptureService extends Service {
                     if (timeout) noClearUntil = now + 10000; // ekran hic oturmadi: bir sure silme
                 } else {
                     clock.commit(stabilizer.scanNo() + 1, pixels);
-                    return true;
+                    return;
                 }
             }
             boolean sceneChanged = nflag > ChangeClock.SCENE_THR;
@@ -807,7 +1289,7 @@ public class CaptureService extends Service {
             } else if (!skip && sceneChanged) {
                 pendTries = 0;
             }
-            if (skip) return true;
+            if (skip) return;
             if (settleDue) settled = true;
             clock.commit(stabilizer.scanNo() + 1, pixels);
 
@@ -827,6 +1309,10 @@ public class CaptureService extends Service {
             if (photo) {
                 photoDetector.setSymbolDiscs(all, all.length / Detector.DISC);
                 photoDetector.setIgnoreRect(bx0, by0, bx1, by1); // kendi yuzen dugmemiz (koyu) siyah diye etiketlenmesin
+                // Sabit etiket her taramada acik: duran ekranda da surekli taranirsa (telefonda oluyor) yakalama gurultusu sinirdaki
+                // kareleri oynatip etiketleri dalgalandiriyordu (6 Aralik, cevrimdisi noskip+gurultu: degisim 31 -> 0). Yeni sahnede
+                // eski etiketi PhotoDetector kendisi birakir (karelerin %10'undan fazlasi cok oynarsa tutma yok; stickyMax sinir).
+                photoDetector.setHold(true);
                 raw = photoDetector.detect(pixels, prefs.getInt("yogun", PhotoDetector.MID));
                 bdg = photoDetector.badge();
             } else {
@@ -836,7 +1322,43 @@ public class CaptureService extends Service {
             if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;
             // taramadan taramaya titremeyi yumusat; fotograf modunda nesnesi kayan etiket hemen yeni yere tasinir
             List<Detector.Item> items = photo ? stabilizer.update(raw, true) : stabilizer.update(raw);
+            // Renk avcisi: yalniz secilen renk ailesine simge konur (izler ve algilama etkilenmez, yalniz gosterim)
+            int hunt = prefs.getInt("avci", -1);
+            if (hunt >= 0 && hunt < ColorGroups.MEMBERS.length && !items.isEmpty()) {
+                List<Detector.Item> keep = new java.util.ArrayList<Detector.Item>(items.size());
+                for (Detector.Item it : items) if (ColorGroups.inFamily(it.cls, hunt)) keep.add(it);
+                items = keep;
+            }
             statDetNs += System.nanoTime() - td0;
+            // Etiket alani: yalniz temiz karede (erisilebilirlik, Android 14+): cizgiler goruntuye girmez, olcumu bozmaz.
+            // Ekran yakalamada (MediaProjection) cizgiler yakalanip algilamaya karisirdi: orada cizilmez (yerine Snapshot).
+            OverlayView ovA = overlay;
+            if (ovA != null) {
+                if (erisim && erisimClean && prefs.getBoolean("alan", true)) {
+                    java.util.List<float[]> loops = null;
+                    try {
+                        if (photo) {
+                            int[] geo = new int[4];
+                            int[] lab = photoDetector.regionMap(geo);
+                            int[] regs = new int[items.size()];
+                            int n = 0;
+                            for (Detector.Item it : items) {
+                                int ci = (int) (it.x / geo[3]), cj = (int) ((it.y - geo[2]) / geo[3]);
+                                if (ci >= 0 && cj >= 0 && ci < geo[0] && cj < geo[1]) regs[n++] = lab[cj * geo[0] + ci];
+                            }
+                            loops = AlanCizgisi.contours(lab, geo[0], geo[1], geo[2], geo[3], java.util.Arrays.copyOf(regs, n), 2);
+                        } else {
+                            loops = new java.util.ArrayList<float[]>();
+                            for (Detector.Item it : items) loops.add(AlanCizgisi.roundedBox(it.x, it.y, it.w, it.h));
+                        }
+                    } catch (Throwable t) {
+                        loops = null;
+                    }
+                    ovA.setAreas(loops);
+                } else {
+                    ovA.setAreas(null);
+                }
+            }
             statScans++;
             clock.endScan(all, now);
             if (saveMode && raw.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
@@ -844,7 +1366,7 @@ public class CaptureService extends Service {
                 clock.advance(drawnPacked, now);
                 quietScans = 0;
                 lastCostMs = SystemClock.uptimeMillis() - t0;
-                return true;
+                return;
             }
             int style = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
             boolean plate = prefs.getInt("zemin", 0) == 1;
@@ -862,9 +1384,11 @@ public class CaptureService extends Service {
             }
             discsB = discsA;
             discsA = nd;
-            boolean lookChanged = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate;
+            boolean measureOn = false;
+            boolean lookChanged = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate || measureOn != lastMeasure;
             boolean changed = lookChanged || !sameItems(items, lastItems);
             if (symbolsOn && changed) {
+                overlay.setMeasure(false, null); // canli olcum cizimi kaldirildi (kendi cizimini olcuyordu); yerine Snapshot
                 overlay.update(items, capW, capH, style, sf, bdg, plate);
                 drawnPacked = ChangeClock.pack(items, sf);
                 settled = false;
@@ -877,22 +1401,34 @@ public class CaptureService extends Service {
             if (changed) pendTries = 0; // simgeler degisti: yeni durum icin ek tarama hakki yenilenir
             lastBadge = bdg;
             lastPlate = plate;
+            lastMeasure = measureOn;
             lastStyle = style;
             lastSf = sf;
             lastItems = items;
-            if (recGrab) rec.commit(items, statLines, now);
+            if (recGrab) {
+                rec.scanInfo("nf=" + nflag + " S=" + (sceneChanged ? 1 : 0) + " q=" + quietScans + " pt=" + pendTries
+                        + " bek=" + (stabilizer.hasPending() ? 1 : 0) + " ch=" + (changed ? 1 : 0) + " oturma=" + (settleDue ? 1 : 0)
+                        + " ham=" + raw.size() + " acik=" + (gateOpen ? 1 : 0));
+                rec.commit(items, statLines, now);
+            }
             lastCostMs = SystemClock.uptimeMillis() - t0;
         } catch (Exception e) {
             // tek kare hatasi onemsiz, sonraki kare denenir
-        } finally {
-            if (img != null) img.close();
         }
-        return got;
     }
 
     @Override
     public void onDestroy() {
         destroyed = true;
+        running = false;
+        nisanOn = false;
+        try {
+            if (dispListener != null) {
+                ((DisplayManager) getSystemService(Context.DISPLAY_SERVICE)).unregisterDisplayListener(dispListener);
+            }
+        } catch (Exception e) {
+            // yoksay
+        }
         TestRecorder rec = recorder;
         recorder = null;
         if (rec != null) rec.stop();
@@ -936,6 +1472,11 @@ public class CaptureService extends Service {
             } catch (Exception e) {
                 // yoksay
             }
+            try {
+                if (nisan != null) wm.removeView(nisan);
+            } catch (Exception e) {
+                // yoksay
+            }
         }
         if (thread != null) {
             thread.quitSafely();
@@ -974,8 +1515,11 @@ public class CaptureService extends Service {
             p.setStyle(Paint.Style.FILL);
             p.setTextAlign(Paint.Align.CENTER);
             p.setFakeBoldText(true);
-            p.setTextSize(w * 0.3f);
-            c.drawText(svc.symbolsOn ? "ON" : "OFF", cx, cx - (p.descent() + p.ascent()) / 2f, p);
+            // Renk avcisi aciksa "ON" yerine ailenin kisa adi (filtre acik kalip unutulmasin)
+            int hunt = svc.prefs != null ? svc.prefs.getInt("avci", -1) : -1;
+            String txt = !svc.symbolsOn ? "OFF" : (hunt >= 0 && hunt < ColorGroups.SHORT.length ? ColorGroups.shortName(hunt) : "ON");
+            p.setTextSize(w * (txt.length() >= 3 ? 0.25f : 0.3f));
+            c.drawText(txt, cx, cx - (p.descent() + p.ascent()) / 2f, p);
             // her saniye renk degistiren minik nokta: ekran sakin olsa da kare uretir (yakalama canli mi anlasilsin)
             p.setStyle(Paint.Style.FILL);
             p.setColor(svc.beat ? 0xFF2E2E2E : 0xFF242424);
@@ -985,7 +1529,8 @@ public class CaptureService extends Service {
                 // olcum yazisi (ya da uyari): dugmenin sag yaninda
                 float x1 = Math.min((float) getWidth(), w * PANEL_W) - 1f; // ilk kutunun sag kenari
                 drawBox(c, w + 2f, x1, w, warn
-                        ? new String[]{"Yakalama durdu", "uygulamayı aç,", "yeniden başlat"}
+                        ? (Dil.en ? new String[]{"Capture stopped", "open the app,", "start again"}
+                        : new String[]{"Yakalama durdu", "uygulamayı aç,", "yeniden başlat"})
                         : svc.statLines, warn);
                 // yan kutu: 1 dakika onceki degerler (uyari varken cizilmez)
                 if (svc.showStats && !warn && getWidth() > w * PANEL_W + 2f) {
