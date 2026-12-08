@@ -45,14 +45,6 @@ jobs:
         run: |
           surum="${ETIKET#v}"
           cp app/build/outputs/apk/debug/*.apk "RenkAyirt-${surum}.apk"
-          cat > notlar.md <<'NOT'
-          **Türkçe:** Renk körlüğü için ücretsiz, açık kaynak (GPL-3.0) yardımcı. Ekrandaki renklerin üstüne 3 harfli renk kısaltması koyar.
-          Erişilebilirlik izni istemez (ekran yakalama ile çalışır). Kurulum: APK'yı indir, aç, kur. Eski sürüm kuruluysa önce kaldır.
-          Yenilikler: yatay ekran, İngilizce, Nişangâh (sürüklenebilir artı + büyüteç), ölçüm görüntüsü, Renk avcısı.
-
-          **English:** A free, open-source (GPL-3.0) helper for colour blindness. Puts 3-letter colour codes on the colours of your screen.
-          No accessibility permission needed (uses screen capture). Install: download the APK, open it, install. Remove an older version first.
-          New: landscape, English, Crosshair (draggable crosshair + magnifier), measurement view, colour hunter.
-          NOT
-          sed -i 's/^          //' notlar.md
+          # aciklama: docs/surum-notlari/<etiket>.md (yoksa kisa not)
+          if [ -f "docs/surum-notlari/${ETIKET}.md" ]; then cp "docs/surum-notlari/${ETIKET}.md" notlar.md; else echo "RenkAyırt ${ETIKET}" > notlar.md; fi
           gh release create "$ETIKET" "RenkAyirt-${surum}.apk" --target "$GITHUB_SHA" --title "$BASLIK" --notes-file notlar.md
