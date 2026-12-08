@@ -430,6 +430,45 @@ public class MainActivity extends Activity {
                                     + "way the lines do not get into the image the app reads. With screen capture they are not "
                                     + "drawn (hold the floating button and use \"show the measurement\" instead). Applies at once."));
         }
+        // Uygulamaya gore mod (yalniz erisilebilirlik: on plandaki uygulamayi bilir). Son kullanilan uygulama icin secim.
+        if (ErisimKoprusu.built()) {
+            final String sonUyg = prefs.getString("son_uyg", null);
+            if (sonUyg != null) {
+                String ad = prefs.getString("son_uyg_ad", sonUyg);
+                label(root, t("Bu uygulamada mod: ", "Mode in this app: ") + ad, 16, true);
+                final String key = "mod@" + sonUyg;
+                RadioGroup g = new RadioGroup(this);
+                String[] opts = {t("Genel ayar (aşağıdaki Mod)", "General setting (Mode below)"), t("Basit", "Simple"),
+                        t("Karmaşık", "Complex")};
+                int cur = prefs.contains(key) ? (prefs.getInt(key, 0) == 1 ? 2 : 1) : 0;
+                for (int i = 0; i < opts.length; i++) {
+                    RadioButton rb = new RadioButton(this);
+                    rb.setText(opts[i]);
+                    rb.setTextColor(0xFFFFFFFF);
+                    rb.setId(700 + i);
+                    g.addView(rb);
+                    if (i == cur) rb.setChecked(true);
+                }
+                g.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(RadioGroup group, int id) {
+                        int i = id - 700;
+                        if (i == 0) prefs.edit().remove(key).apply();
+                        else prefs.edit().putInt(key, i == 2 ? 1 : 0).apply();
+                    }
+                });
+                root.addView(g);
+                new Info(root, t("Uygulama değişince mod kendiliğinden değişir.", "The mode changes by itself when you switch apps."),
+                        t("Erişilebilirlik ile çalışırken uygulama hangi uygulamada olduğunu bilir. Burada son kullandığın "
+                                        + "uygulama için Basit ya da Karmaşık seçersen, o uygulamaya her dönüşünde bu mod kullanılır "
+                                        + "(örneğin oyunda Basit, galeride Karmaşık). \"Genel ayar\" seçiliyse aşağıdaki Mod geçerlidir. "
+                                        + "Uygulama değişince etiketler hemen silinir ve yeni ekran taranır.",
+                                "With accessibility the app knows which app you are in. If you choose Simple or Complex here "
+                                        + "for the app you used last, that mode is used every time you go back to it (for example "
+                                        + "Simple in a game, Complex in the gallery). With \"General setting\" the Mode below applies. "
+                                        + "When you switch apps, the labels are removed at once and the new screen is scanned."));
+            }
+        }
         button(root, ErisimKoprusu.built()
                         ? t("Ya da: ekran yakalama ile başlat (hızlı, her seferinde izin sorar)",
                         "Or: start with screen capture (fast, asks permission every time)")

@@ -119,6 +119,9 @@ public class CaptureService extends Service implements NisanView.Host {
     private long erisimLastReq;
     private int erisimFails;
     private boolean erisimClean;     // son erisilebilirlik karesinde bizim katman yok mu (Android 14+ pencere goruntusu)
+    private String curPkg;           // erisilebilirlik: on plandaki uygulama (uygulamaya gore mod)
+    private float[] erisimBoxes;     // erisilebilirlik: dugme / kutu sinirlari (Basit mod, yakalama olceginde)
+    private volatile long secureUntil; // erisilebilirlik: guvenli pencere (ekran goruntusune izin yok) uyarisi bu zamana kadar
     private volatile boolean symbolsOn = true;
     private volatile float[] discsA = new float[0];
     private volatile float[] discsB = new float[0];
@@ -333,7 +336,7 @@ public class CaptureService extends Service implements NisanView.Host {
                     pv.request(capW, capH, realW, realH, new ErisimKoprusu.Sink() {
                         @Override
                         public void onFrame(final int[] argb, final boolean clean, final int vx0, final int vy0, final int vx1,
-                                            final int vy1, String why) {
+                                            final int vy1, String why, final ErisimKoprusu.Extra extra) {
                             Handler h = bg;
                             if (h == null) return;
                             h.post(new Runnable() {
@@ -341,11 +344,13 @@ public class CaptureService extends Service implements NisanView.Host {
                                 public void run() {
                                     erisimBusy = false;
                                     if (destroyed) return;
+                                    if (extra != null) erisimExtra(extra);
                                     if (argb == null) {
                                         erisimFails++;
                                         return;
                                     }
                                     erisimFails = 0;
+                                    secureUntil = 0L;
                                     erisimClean = clean;
                                     photoDetector.setValidArea(vx0, vy0, vx1, vy1);
                                     processCommon(null, argb);
@@ -377,6 +382,88 @@ public class CaptureService extends Service implements NisanView.Host {
         clock = new ChangeClock(capW, capH);
         stabilizer.reset();
         stabilizer.setProbe(clock);
+    }
+
+    /** Bu uygulama icin mod: 0 Basit, 1 Karmasik. Erisilebilirlikte uygulamaya ozel ayar ("mod@paket") varsa o. */
+    private int curMode() {
+        String pk = erisim ? curPkg : null;
+        if (pk != null && prefs.contains("mod@" + pk)) return prefs.getInt("mod@" + pk, 0) == 1 ? 1 : 0;
+        return prefs.getInt("mod", 0) == 1 ? 1 : 0;
+    }
+
+    /**
+     * Erisilebilirlik karesinin ek bilgisi (bg): guvenli pencere uyarisi, uygulama degisimi (etiketler silinir, ekran
+     * oturunca yeni uygulamanin moduyla taranir; son uygulama ayar ekraninda gosterilir), dugme / kutu sinirlari.
+     */
+    private void erisimExtra(ErisimKoprusu.Extra ex) {
+        erisimBoxes = ex.boxes;
+        if (ex.secure) {
+            if (secureUntil == 0L) clearAll();
+            secureUntil = SystemClock.uptimeMillis() + 2500;
+            return;
+        }
+        String pk = ex.pkg;
+        if (pk != null && !pk.equals(curPkg) && !pk.equals(getPackageName())) {
+            boolean first = curPkg == null;
+            curPkg = pk;
+            prefs.edit().putString("son_uyg", pk).putString("son_uyg_ad", ex.title != null ? ex.title : pk).apply();
+            if (!first) {
+                clearAll(); // baska uygulamaya gecildi: eski etiketler yanlis
+                gateOpen = false;
+                gateCalm = 0;
+                gateTries = 0;
+                needRef = true;
+            }
+        }
+    }
+
+    /** Guvenli pencere uyarisi suruyor mu (yuzen dugmedeki kutu). */
+    boolean secureNow() {
+        return secureUntil != 0L && SystemClock.uptimeMillis() < secureUntil;
+    }
+
+    /**
+     * Basit mod + erisilebilirlik: sistemden gelen dugme / kutu sinirlari. Kutunun ic kismi (kenarlardan %18 iceride)
+     * 5x5 noktada okunur; noktalarin en az %70'i ayni renkse (beyaz, gri, siyah haric) ve orada zaten etiket yoksa kutunun
+     * ortasina etiket eklenir. Oyunlarda dugum yoktur (tek yuzey): orada degisen bir sey olmaz.
+     */
+    private List<Detector.Item> addBoxItems(List<Detector.Item> raw, float[] boxes) {
+        if (boxes == null || boxes.length < 4) return raw;
+        List<Detector.Item> out = new java.util.ArrayList<Detector.Item>(raw);
+        int[] votes = new int[32];
+        for (int b = 0; b + 3 < boxes.length; b += 4) {
+            float x0 = boxes[b], y0 = boxes[b + 1], x1 = boxes[b + 2], y1 = boxes[b + 3];
+            float bw = x1 - x0, bh = y1 - y0;
+            if (bw < 8f || bh < 8f) continue;
+            float cx = (x0 + x1) / 2f, cy = (y0 + y1) / 2f;
+            boolean taken = false;
+            for (Detector.Item it : out) {
+                if (Math.abs(it.x - cx) < Math.max(it.w, bw) / 2f && Math.abs(it.y - cy) < Math.max(it.h, bh) / 2f) {
+                    taken = true;
+                    break;
+                }
+            }
+            if (taken) continue;
+            java.util.Arrays.fill(votes, 0);
+            int n = 0;
+            for (int j = 0; j < 5; j++) {
+                int y = (int) (y0 + bh * (0.18f + 0.64f * j / 4f));
+                if (y < 0 || y >= capH) continue;
+                for (int i = 0; i < 5; i++) {
+                    int x = (int) (x0 + bw * (0.18f + 0.64f * i / 4f));
+                    if (x < 0 || x >= capW) continue;
+                    int c = Detector.nameOf(pixels[y * capW + x]);
+                    if (c > 0 && c < votes.length) votes[c]++;
+                    n++;
+                }
+            }
+            if (n < 15) continue;
+            int best = 0;
+            for (int c = 1; c < votes.length; c++) if (votes[c] > votes[best]) best = c;
+            if (best == 0 || best == 1 || best == 29 || best == 30 || votes[best] * 10 < n * 7) continue;
+            out.add(new Detector.Item(cx, cy, bw, bh, best, false));
+        }
+        return out;
     }
 
     private ImageReader newReader() {
@@ -847,7 +934,7 @@ public class CaptureService extends Service implements NisanView.Host {
                 if (destroyed || button == null) return;
                 showStats = prefs.getBoolean("olcum", false);
                 // olcum acik: iki kutu; yalniz uyari: tek kutu; ikisi de yok: sadece dugme
-                float wf = showStats ? PANEL_TOTAL : (lost ? PANEL_W : 1f);
+                float wf = showStats ? PANEL_TOTAL : (lost || secureNow() ? PANEL_W : 1f);
                 if (wf != appliedWf) {
                     appliedWf = wf;
                     applyButtonSize();
@@ -1000,7 +1087,7 @@ public class CaptureService extends Service implements NisanView.Host {
         try {
             int[] p = pixels;
             if (p == null || capW <= 0 || capH <= 0) return;
-            boolean photo = prefs.getInt("mod", 0) == 1;
+            boolean photo = curMode() == 1;
             int[] geo = new int[4];
             int[] lab = photo && photoDetector != null ? photoDetector.regionMap(geo) : null;
             Snapshot.last = new Snapshot(capW, capH, p.clone(), photo, geo, lab,
@@ -1155,7 +1242,8 @@ public class CaptureService extends Service implements NisanView.Host {
                 return;
             }
             saveMode = prefs.getBoolean("tasarruf", SAVE_DEFAULT);
-            boolean photo = prefs.getInt("mod", 0) == 1;
+            boolean photo = curMode() == 1;
+            ErisimKoprusu.wantBoxes = erisim && !photo;
             PhotoDetector.sticky = prefs.getBoolean("sabit", true); // deneme: sinirdaki renkte eski etiketi tut
             // Basit: hep ayni hiz. Karmasik: Normal ya da Asiri (video gibi hizli degisen ekranlar icin). Ekran degismiyorsa
             // zaten tarama yapilmaz (atlama), bu yuzden hiz yalnizca degisen ekranda isi/pili etkiler.
@@ -1321,6 +1409,7 @@ public class CaptureService extends Service implements NisanView.Host {
             } else {
                 detector.setSymbolDiscs(all, all.length / Detector.DISC);
                 raw = detector.detect(pixels);
+                if (erisim && erisimBoxes != null) raw = addBoxItems(raw, erisimBoxes);
             }
             if (raw.isEmpty()) emptyStreak++; else emptyStreak = 0;
             // taramadan taramaya titremeyi yumusat; fotograf modunda nesnesi kayan etiket hemen yeni yere tasinir
@@ -1530,11 +1619,15 @@ public class CaptureService extends Service implements NisanView.Host {
             p.setStyle(Paint.Style.FILL);
             p.setColor(svc.beat ? 0xFF2E2E2E : 0xFF242424);
             c.drawCircle(cx, cx + w * 0.27f, w * 0.03f, p);
-            boolean warn = svc.lost;
+            boolean secure = svc.secureNow();
+            boolean warn = svc.lost || secure;
             if ((svc.showStats || warn) && getWidth() > w * 1.5f) {
                 // olcum yazisi (ya da uyari): dugmenin sag yaninda
                 float x1 = Math.min((float) getWidth(), w * PANEL_W) - 1f; // ilk kutunun sag kenari
-                drawBox(c, w + 2f, x1, w, warn
+                drawBox(c, w + 2f, x1, w, secure
+                        ? (Dil.en ? new String[]{"This app does", "not allow", "screen images"}
+                        : new String[]{"Bu uygulama", "ekran görüntüsüne", "izin vermiyor"})
+                        : warn
                         ? (Dil.en ? new String[]{"Capture stopped", "open the app,", "start again"}
                         : new String[]{"Yakalama durdu", "uygulamayı aç,", "yeniden başlat"})
                         : svc.statLines, warn);

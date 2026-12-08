@@ -15,8 +15,11 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
+import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Executor;
 
@@ -88,7 +91,7 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
                 try {
                     shoot(capW, capH, realW, realH, sink);
                 } catch (Throwable t) {
-                    sink.onFrame(null, false, 0, 0, 0, 0, "hata: " + t);
+                    sink.onFrame(null, false, 0, 0, 0, 0, "hata: " + t, null);
                 }
             }
         });
@@ -100,15 +103,18 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
             if (target != null) {
                 final Rect r = new Rect();
                 target.getBoundsInScreen(r);
+                final ErisimKoprusu.Extra ex = extraOf(target, capW / (float) realW, capH / (float) realH);
                 takeScreenshotOfWindow(target.getId(), workExec, new TakeScreenshotCallback() {
                     @Override
                     public void onSuccess(ScreenshotResult result) {
-                        deliver(result, r, true, capW, capH, realW, realH, sink);
+                        deliver(result, r, true, capW, capH, realW, realH, sink, ex);
                     }
 
                     @Override
                     public void onFailure(int code) {
-                        sink.onFrame(null, false, 0, 0, 0, 0, "pencere hata " + code);
+                        ex.secure = code == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW;
+                        ex.boxes = null;
+                        sink.onFrame(null, false, 0, 0, 0, 0, "pencere hata " + code, ex);
                     }
                 });
                 return;
@@ -116,20 +122,23 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
         }
         if (Build.VERSION.SDK_INT >= 30) {
             final Rect all = new Rect(0, 0, realW, realH);
+            AccessibilityWindowInfo target = topAppWindow();
+            final ErisimKoprusu.Extra ex = target != null ? extraOf(target, capW / (float) realW, capH / (float) realH)
+                    : new ErisimKoprusu.Extra();
             takeScreenshot(Display.DEFAULT_DISPLAY, workExec, new TakeScreenshotCallback() {
                 @Override
                 public void onSuccess(ScreenshotResult result) {
-                    deliver(result, all, false, capW, capH, realW, realH, sink);
+                    deliver(result, all, false, capW, capH, realW, realH, sink, ex);
                 }
 
                 @Override
                 public void onFailure(int code) {
-                    sink.onFrame(null, false, 0, 0, 0, 0, "ekran hata " + code);
+                    sink.onFrame(null, false, 0, 0, 0, 0, "ekran hata " + code, ex);
                 }
             });
             return;
         }
-        sink.onFrame(null, false, 0, 0, 0, 0, "Android 11 alti");
+        sink.onFrame(null, false, 0, 0, 0, 0, "Android 11 alti", null);
     }
 
     /** On plandaki uygulama penceresi: etkin / odakli olan, yoksa en buyuk. */
@@ -153,9 +162,58 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
         return best;
     }
 
+    /**
+     * Pencerenin paketi, basligi ve (Basit modda) dugme / kutu sinirlari. Sinirlar: ekranda gorunen, dokunulabilir ya da
+     * cocugu olmayan, en az ~20 dp ve ekranin en fazla dortte biri kadar dugumler; en fazla 400 dugum gezilir, 160 kutu.
+     */
+    private ErisimKoprusu.Extra extraOf(AccessibilityWindowInfo w, float sx, float sy) {
+        ErisimKoprusu.Extra ex = new ErisimKoprusu.Extra();
+        try {
+            CharSequence t = w.getTitle();
+            ex.title = t == null ? null : t.toString();
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null) return ex;
+            CharSequence pk = root.getPackageName();
+            ex.pkg = pk == null ? null : pk.toString();
+            if (!ErisimKoprusu.wantBoxes) return ex;
+            float minSide = 20f * getResources().getDisplayMetrics().density;
+            Rect scr = new Rect();
+            w.getBoundsInScreen(scr);
+            long maxArea = (long) scr.width() * (long) scr.height() / 4L;
+            float[] out = new float[4 * 160];
+            int n = 0, visited = 0;
+            ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<AccessibilityNodeInfo>();
+            q.add(root);
+            Rect r = new Rect();
+            while (!q.isEmpty() && visited < 400 && n < 160) {
+                AccessibilityNodeInfo nd = q.poll();
+                visited++;
+                if (nd == null || !nd.isVisibleToUser()) continue;
+                nd.getBoundsInScreen(r);
+                int cc = nd.getChildCount();
+                boolean leafish = cc == 0 || nd.isClickable() || nd.isCheckable();
+                if (leafish && r.width() >= minSide && r.height() >= minSide && (long) r.width() * r.height() <= maxArea) {
+                    out[n * 4] = r.left * sx;
+                    out[n * 4 + 1] = r.top * sy;
+                    out[n * 4 + 2] = r.right * sx;
+                    out[n * 4 + 3] = r.bottom * sy;
+                    n++;
+                }
+                for (int i = 0; i < cc && q.size() < 400; i++) {
+                    AccessibilityNodeInfo ch = nd.getChild(i);
+                    if (ch != null) q.add(ch);
+                }
+            }
+            ex.boxes = Arrays.copyOf(out, n * 4);
+        } catch (Throwable t) {
+            // dugum bilgisi alinamadi: yalniz goruntuyle devam
+        }
+        return ex;
+    }
+
     /** Donanim tamponunu tam ekran olceginde capW x capH tuvale yerlestirir (pencere disi siyah) ve gonderir. */
     private void deliver(ScreenshotResult res, Rect win, boolean clean, int capW, int capH, int realW, int realH,
-                         ErisimKoprusu.Sink sink) {
+                         ErisimKoprusu.Sink sink, ErisimKoprusu.Extra ex) {
         HardwareBuffer hb = null;
         Bitmap hw = null;
         Bitmap sw = null;
@@ -163,7 +221,7 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
             hb = res.getHardwareBuffer();
             hw = Bitmap.wrapHardwareBuffer(hb, res.getColorSpace());
             if (hw == null) {
-                sink.onFrame(null, false, 0, 0, 0, 0, "cevrilemedi");
+                sink.onFrame(null, false, 0, 0, 0, 0, "cevrilemedi", ex);
                 return;
             }
             sw = hw.copy(Bitmap.Config.ARGB_8888, false);
@@ -178,9 +236,9 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
             int[] argb = new int[capW * capH];
             frame.getPixels(argb, 0, capW, 0, 0, capW, capH);
             sink.onFrame(argb, clean, Math.round(dst.left), Math.round(dst.top), Math.round(dst.right), Math.round(dst.bottom),
-                    null);
+                    null, ex);
         } catch (Throwable t) {
-            sink.onFrame(null, false, 0, 0, 0, 0, "hata: " + t);
+            sink.onFrame(null, false, 0, 0, 0, 0, "hata: " + t, ex);
         } finally {
             if (sw != null) sw.recycle();
             if (hw != null) hw.recycle();

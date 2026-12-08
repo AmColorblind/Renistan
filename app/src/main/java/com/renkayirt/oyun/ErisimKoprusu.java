@@ -11,12 +11,27 @@ package com.renkayirt.oyun;
 final class ErisimKoprusu {
     private ErisimKoprusu() { }
 
+    /** Karenin ek bilgisi (yalniz erisilebilirlikte; her alan bos olabilir). */
+    static final class Extra {
+        /** On plandaki uygulamanin paketi (uygulamaya gore mod; uygulama degisince hemen yeniden tarama). */
+        String pkg;
+        /** Pencere basligi (ayar ekraninda uygulamanin adi olarak gosterilir). */
+        String title;
+        /** Dugme / kutu sinirlari, yakalama olceginde (x0, y0, x1, y1, ...). Yalniz wantBoxes acikken toplanir. */
+        float[] boxes;
+        /** Pencere guvenli: uygulama ekran goruntusune izin vermiyor (banka, film uygulamalari). */
+        boolean secure;
+    }
+
     /** Kare istegi sonucu (cagri saglayicinin is parcaciginda gelir). */
     interface Sink {
         /** argb: capW x capH, tum ekran (pencere disi siyah); null = alinamadi. clean: bizim simgeler goruntude yok mu.
-         *  vx0..vy1: pencerenin goruntudeki yeri (kucuk olcek); disi okunmamali. */
-        void onFrame(int[] argb, boolean clean, int vx0, int vy0, int vx1, int vy1, String why);
+         *  vx0..vy1: pencerenin goruntudeki yeri (kucuk olcek); disi okunmamali. extra: ek bilgi (null olabilir). */
+        void onFrame(int[] argb, boolean clean, int vx0, int vy0, int vx1, int vy1, String why, Extra extra);
     }
+
+    /** Dugme / kutu sinirlari istensin mi (Basit modda acik; dugmeleri sistemden okumak biraz zaman alir). */
+    static volatile boolean wantBoxes;
 
     interface Provider {
         /** Bir kare ister: on plandaki uygulama penceresinin goruntusu, tum ekran olceginde capW x capH. */
