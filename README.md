@@ -9,6 +9,7 @@ Free and open source (GPL-3.0). English and Turkish, follows the phone language.
 ## Sürüm 1.0 (8 Aralık 2026) — erişilebilirlik izni gerektirmez
 
 - **İndir:** GitHub'da **Releases** → **v1.0** → `RenkAyirt-1.0.apk`. Eski sürüm kuruluysa önce onu kaldır.
+- Bitmiş sürüm, ama henüz başka kullanıcılarda denenmedi (yalnız geliştiricinin telefonunda ve emülatörde). Sorunları **Issues**'a yazın.
 - Ekran yakalama ile çalışır (her başlatmada sistem izin sorar); erişilebilirlik izni istemez.
 - **Basit** (düz renkler) ve **Karmaşık** (fotoğraf, video) mod; 30 renk; Renk avcısı (tek renk ailesi).
 - **Nişangâh:** sürüklenebilir artı + büyüteç; etiket sığmayan küçük bir yerin rengini söyler.

@@ -1,0 +1,24 @@
+name: Surum notunu guncelle
+
+# Elle calisir: docs/surum-notlari/<etiket>.md dosyasini GitHub Releases'teki surumun aciklamasi yapar (APK degismez).
+
+on:
+  workflow_dispatch:
+    inputs:
+      etiket:
+        description: 'Surum etiketi (or. v1.0)'
+        default: 'v1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  not:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Notu guncelle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIKET: ${{ inputs.etiket }}
+        run: gh release edit "$ETIKET" --notes-file "docs/surum-notlari/${ETIKET}.md"
