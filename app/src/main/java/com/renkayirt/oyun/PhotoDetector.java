@@ -170,6 +170,22 @@ final class PhotoDetector {
     void reset() { prevPos = new float[0][]; prevValid = false; }
 
     /** Olcum goruntusu icin son taramanin alan haritasi (kopya; kare basina alan no, -1 yok). geo = {gw, gh, y0, CELL}. */
+    private int lastNr;
+
+    /** Son taramadaki alan sayisi (regionMap'teki numaralar 0..n-1). */
+    int regionCount() {
+        return lastNr;
+    }
+
+    /** Alanin renk sinifi (1..30; 0 = adsiz) ve kare sayisi: desen gosterimi icin. */
+    int regionClass(int r) {
+        return r >= 0 && r < lastNr ? rCls[r] : 0;
+    }
+
+    int regionArea(int r) {
+        return r >= 0 && r < lastNr ? rArea[r] : 0;
+    }
+
     int[] regionMap(int[] geo) {
         geo[0] = gw;
         geo[1] = gh;
@@ -593,6 +609,7 @@ final class PhotoDetector {
         // 4) ayni renkli komsu kareleri alan yap; golgeli koyu alanlari yumusak gecisle bagli acik komsuya kat
         int nr = labelRegions(total);
         if (nr > 0 && mergeShades(nr, total)) nr = labelRegions(total);
+        lastNr = nr;
 
         // 5) ekranin 2/3'unden fazlasini tek renk kapliyorsa: rozet
         Arrays.fill(cnt, 0);

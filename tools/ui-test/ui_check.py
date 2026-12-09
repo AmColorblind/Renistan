@@ -604,6 +604,27 @@ def play_denemesi(w, h):
     check('U8 Play: simge geldi (erisilebilirlik kaynagi)', ilk is not None, 'ilk=%s blob=%s' % (ilk, blobs))
     check('U8 Play: servis hala calisiyor', E.service_up())
     crash_free('U8')
+    E.emit_image('u8_kod', last, scale=2)
+    # U10: Desen (taralı alan) stili: ayar ekranindan sec, sahneye don; etiket yerine desenler (servis durmadan)
+    E.adb('logcat', '-c')
+    E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t.startswith('Desen (taralı alan)'))
+    check('U10 Desen secenegi (Play surumu)', node is not None)
+    if node is not None:
+        tap_node(node)
+        p = prefs_now()
+        check('U10 stil=4 kaydedildi', p.get('stil') == '4', str(p))
+        H.sahne_resim(ad)
+        time.sleep(10)
+        f = E.grab()
+        E.emit_image('u10_desen', f, scale=2)
+        cm = E.cellmap(f, base, mask) if (f is not None and base is not None and f.shape == base.shape) else None
+        nc = int(cm.sum()) if cm is not None else None
+        E.log('  [bilgi] U10 desen: degisen hucre=%s blob=%s' % (nc, None if cm is None else E.nblobs(cm)))
+        check('U10 desen cizildi (sahneden farkli hucre >= 40)', nc is not None and nc >= 40, 'hucre=%s' % nc)
+        check('U10 servis calisiyor', E.service_up())
+        crash_free('U10')
     E.adb('shell', 'am', 'force-stop', PKG)
     E.sh('settings put secure enabled_accessibility_services null')
 

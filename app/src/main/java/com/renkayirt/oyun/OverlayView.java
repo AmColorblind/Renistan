@@ -20,6 +20,11 @@ final class OverlayView extends View {
     private volatile boolean plate = false; // sari plakali cizim (ayarlarda "Simge zemini")
     // Etiket alani (yalniz erisilebilirlik + temiz kare): etiketin olctugu alanin yumusak sinir cizgileri (yakalama koordinati)
     private volatile java.util.List<float[]> areas = null;
+    // Desen gosterimi (yalniz erisilebilirlik + temiz kare): her alanin halkalari (dis + delikler) ve renk sinifi
+    private volatile java.util.List<java.util.List<float[]>> patRegs = null;
+    private volatile int[] patCls = null;
+    private final Paint patPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path patPath = new android.graphics.Path();
     private final android.graphics.Path areaPath = new android.graphics.Path();
     private volatile boolean measure = false; // "Olcumu goster": her etikete olctugu alanin cercevesi + olculen rengin kutusu
     private volatile int[] measureRgb = null;  // items ile ayni sirada, 0 = olculemedi
@@ -55,6 +60,14 @@ final class OverlayView extends View {
         postInvalidate();
     }
 
+    /** Desenli alanlar (null: desen yok). regs.get(i): i. alanin halkalari (yakalama koordinati), cls[i]: renk sinifi. */
+    void setPatterns(java.util.List<java.util.List<float[]>> regs, int[] cls) {
+        if (regs == null && patRegs == null) return;
+        patCls = cls;
+        patRegs = regs;
+        postInvalidate();
+    }
+
     void setMeasure(boolean on, int[] rgb) {
         measure = on;
         measureRgb = rgb;
@@ -87,6 +100,22 @@ final class OverlayView extends View {
             getLocationOnScreen(loc);
             ox = loc[0];
             oy = loc[1];
+        }
+        java.util.List<java.util.List<float[]>> pr = patRegs;
+        int[] pc = patCls;
+        if (pr != null && pc != null) {
+            float dd = getResources().getDisplayMetrics().density;
+            for (int i = 0; i < pr.size() && i < pc.length; i++) {
+                patPath.reset();
+                patPath.setFillType(android.graphics.Path.FillType.EVEN_ODD);
+                for (float[] l : pr.get(i)) {
+                    if (l.length < 6) continue;
+                    patPath.moveTo(l[0] * sx - ox, l[1] * sy - oy);
+                    for (int k = 2; k < l.length; k += 2) patPath.lineTo(l[k] * sx - ox, l[k + 1] * sy - oy);
+                    patPath.close();
+                }
+                Desen.fill(canvas, patPath, pc[i], dd, patPaint);
+            }
         }
         java.util.List<float[]> ar = areas;
         if (ar != null && !ar.isEmpty()) {

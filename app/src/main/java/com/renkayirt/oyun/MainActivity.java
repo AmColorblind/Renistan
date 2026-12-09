@@ -539,8 +539,14 @@ public class MainActivity extends Activity {
         note(root, t("Simge listesi en altta.", "The list of labels is at the bottom."));
         RadioGroup styles = new RadioGroup(this);
         // Sekil ve harf stilleri kaldirildi (1 Aralik 2026): kayitli deger 2 = sayi, 3 = 3 harf; eski 0 / 1 -> 3 harf
-        String[] styleNames = {t("3 harf (renk kısaltması)", "3 letters (color code)"), t("Sayılar", "Numbers")};
-        int[] styleVals = {SymbolPainter.STYLE_CODE, SymbolPainter.STYLE_NUMBER};
+        boolean playB = ErisimKoprusu.built();
+        String[] styleNames = playB
+                ? new String[]{t("3 harf (renk kısaltması)", "3 letters (color code)"), t("Sayılar", "Numbers"),
+                t("Desen (taralı alan)", "Pattern (hatched areas)")}
+                : new String[]{t("3 harf (renk kısaltması)", "3 letters (color code)"), t("Sayılar", "Numbers")};
+        int[] styleVals = playB
+                ? new int[]{SymbolPainter.STYLE_CODE, SymbolPainter.STYLE_NUMBER, SymbolPainter.STYLE_PATTERN}
+                : new int[]{SymbolPainter.STYLE_CODE, SymbolPainter.STYLE_NUMBER};
         int curStyle = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
         for (int i = 0; i < styleNames.length; i++) {
             RadioButton rb = new RadioButton(this);
@@ -558,6 +564,24 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(styles);
+        if (playB) {
+            new Info(root, t("Desen: her renk kendi taramasıyla.", "Pattern: every color gets its own hatching."),
+                    t("Desen seçilince etiket yerine her renk alanı kendi deseniyle taranır; alttaki renk aralardan görünür. "
+                                    + "Desenin türü renk ailesini söyler: Kırmızılar / eğik çizgi, Turuncular \\ eğik çizgi, "
+                                    + "Sarılar nokta, Yeşiller dikey çizgi, Turkuazlar çapraz kafes, Maviler yatay çizgi, "
+                                    + "Morlar artı kafes, Pembeler halka, Kahveler zikzak, beyaz-gri-siyah kısa tire. "
+                                    + "Kalınlık açıklığı söyler: açık renk ince ve seyrek, koyu renk kalın ve sık. "
+                                    + "Hepsi en alttaki simge listesinde görünür. Yalnız erişilebilirlik ile ve Android 14 ve "
+                                    + "üstünde çalışır; ekran yakalamada 3 harf gösterilir. Renk avcısı açıksa yalnız o aile taranır.",
+                            "With Pattern, every color area is hatched with its own pattern instead of a label; the color "
+                                    + "still shows between the lines. The kind of pattern tells the color family: Reds / lines, "
+                                    + "Oranges \\ lines, Yellows dots, Greens vertical lines, Turquoises cross-hatch, Blues "
+                                    + "horizontal lines, Purples grid, Pinks rings, Browns zigzag, white-gray-black dashes. "
+                                    + "Thickness tells lightness: light colors thin and sparse, dark colors thick and dense. "
+                                    + "All are shown in the list at the bottom. Works only with accessibility on Android 14 "
+                                    + "and newer; with screen capture 3 letters are shown. With Color hunter on, only that "
+                                    + "family is hatched."));
+        }
 
         final TextView sizeLabel = label(root, "", 18, true);
         SeekBar size = new SeekBar(this);
@@ -881,6 +905,7 @@ public class MainActivity extends Activity {
         private final int rowH;
         private final int headH;
         private final int[] rows = ColorGroups.rows();
+        private final android.graphics.Path circ = new android.graphics.Path();
 
         LegendView(Context c) {
             super(c);
@@ -909,7 +934,9 @@ public class MainActivity extends Activity {
                     textPaint.setFakeBoldText(true);
                     textPaint.setTextSize(rowH * 0.3f);
                     textPaint.setColor(0xFFFFFFFF);
-                    c.drawText(ColorGroups.title(row), rowH * 0.3f, y + headH / 2f + rowH * 0.1f, textPaint);
+                    String head = ColorGroups.title(row);
+                    if (st == SymbolPainter.STYLE_PATTERN) head += "  ·  " + Desen.name(-1 - row);
+                    c.drawText(head, rowH * 0.3f, y + headH / 2f + rowH * 0.1f, textPaint);
                     textPaint.setFakeBoldText(false);
                     y += headH;
                     continue;
@@ -924,7 +951,13 @@ public class MainActivity extends Activity {
                 bgPaint.setColor(0xFF7A7A7A);
                 c.drawCircle(cx, cy, rowH * 0.44f, bgPaint); // koyu/siyah daire de secilsin
                 bgPaint.setStyle(Paint.Style.FILL);
-                SymbolPainter.draw(c, row, st, cx, cy, rowH * 0.3f, shapePaint, plate);
+                if (st == SymbolPainter.STYLE_PATTERN) {
+                    circ.reset();
+                    circ.addCircle(cx, cy, rowH * 0.43f, android.graphics.Path.Direction.CW);
+                    Desen.fill(c, circ, row, getResources().getDisplayMetrics().density, shapePaint);
+                } else {
+                    SymbolPainter.draw(c, row, st, cx, cy, rowH * 0.3f, shapePaint, plate);
+                }
                 textPaint.setTextSize(rowH * 0.3f);
                 textPaint.setColor(0xFFFFFFFF);
                 c.drawText(SymbolPainter.name(row), rowH * 1.3f, cy - rowH * 0.04f, textPaint);

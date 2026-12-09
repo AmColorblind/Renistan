@@ -423,6 +423,51 @@ public class CaptureService extends Service implements NisanView.Host {
     }
 
     /**
+     * Desen gosterimi icin alanlar (bg). Karmasik: algilayicinin tum alanlari; en az 12 kare (~15 dp kare), ekranin en fazla
+     * yarisi, kose rozetindeki baskin renk haric; Renk avcisi aciksa yalniz o aile; buyukten kucuge en fazla 60 alan.
+     * Basit: etiketlerin nesne kutulari (yuvarlatilmis). regs: her alanin halkalari (dis + delikler), cls: sinifi.
+     */
+    private void patternRegions(boolean photo, List<Detector.Item> items, int hunt, int badge,
+                                java.util.List<java.util.List<float[]>> regs, java.util.List<Integer> cls) {
+        if (!photo) {
+            for (Detector.Item it : items) {
+                java.util.List<float[]> one = new java.util.ArrayList<float[]>();
+                one.add(AlanCizgisi.roundedBox(it.x, it.y, it.w, it.h));
+                regs.add(one);
+                cls.add(it.cls);
+            }
+            return;
+        }
+        int[] geo = new int[4];
+        int[] lab = photoDetector.regionMap(geo);
+        int n = photoDetector.regionCount();
+        int total = geo[0] * geo[1];
+        Integer[] order = new Integer[n];
+        int m = 0;
+        for (int r = 0; r < n; r++) {
+            int c = photoDetector.regionClass(r);
+            int a = photoDetector.regionArea(r);
+            if (c <= 0 || c == badge || a < 12 || a * 2 > total) continue;
+            if (hunt >= 0 && hunt < ColorGroups.MEMBERS.length && !ColorGroups.inFamily(c, hunt)) continue;
+            order[m++] = r;
+        }
+        final PhotoDetector pd = photoDetector;
+        java.util.Arrays.sort(order, 0, m, new java.util.Comparator<Integer>() {
+            @Override
+            public int compare(Integer x, Integer y) {
+                return pd.regionArea(y) - pd.regionArea(x);
+            }
+        });
+        for (int i = 0; i < m && i < 60; i++) {
+            int r = order[i];
+            java.util.List<float[]> loops = AlanCizgisi.contours(lab, geo[0], geo[1], geo[2], geo[3], new int[]{r}, 2);
+            if (loops.isEmpty()) continue;
+            regs.add(loops);
+            cls.add(photoDetector.regionClass(r));
+        }
+    }
+
+    /**
      * Basit mod + erisilebilirlik: sistemden gelen dugme / kutu sinirlari. Kutunun ic kismi (kenarlardan %18 iceride)
      * 5x5 noktada okunur; noktalarin en az %70'i ayni renkse (beyaz, gri, siyah haric) ve orada zaten etiket yoksa kutunun
      * ortasina etiket eklenir. Oyunlarda dugum yoktur (tek yuzey): orada degisen bir sey olmaz.
@@ -962,6 +1007,8 @@ public class CaptureService extends Service implements NisanView.Host {
             discsB = new float[0];
             resetStab = true;
             overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
+            overlay.setPatterns(null, null);
+            overlay.setAreas(null);
         } else if (bg != null) {
             bg.post(resumeRun); // tasarruf modunda durmus olabilir, hemen uyandir
         }
@@ -1205,6 +1252,8 @@ public class CaptureService extends Service implements NisanView.Host {
         discsB = new float[0];
         stabilizer.reset();
         overlay.update(Collections.<Detector.Item>emptyList(), capW, capH, 0, 1f);
+        overlay.setPatterns(null, null);
+        overlay.setAreas(null);
     }
 
     private void onFrame(ImageReader r) {
@@ -1422,35 +1471,62 @@ public class CaptureService extends Service implements NisanView.Host {
                 items = keep;
             }
             statDetNs += System.nanoTime() - td0;
+            // Desen (stil 4) yalniz temiz karede: taramalar desenleri gormez. Baska durumda 3 harf.
+            int styleNow = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
+            boolean pattern = styleNow == SymbolPainter.STYLE_PATTERN && erisim && erisimClean;
             // Etiket alani: yalniz temiz karede (erisilebilirlik, Android 14+): cizgiler goruntuye girmez, olcumu bozmaz.
             // Ekran yakalamada (MediaProjection) cizgiler yakalanip algilamaya karisirdi: orada cizilmez (yerine Snapshot).
             OverlayView ovA = overlay;
             if (ovA != null) {
-                if (erisim && erisimClean && prefs.getBoolean("alan", true)) {
-                    java.util.List<float[]> loops = null;
+                boolean alanOn = erisim && erisimClean && prefs.getBoolean("alan", true);
+                if (pattern) {
+                    java.util.List<java.util.List<float[]>> regs = new java.util.ArrayList<java.util.List<float[]>>();
+                    java.util.List<Integer> pcls = new java.util.ArrayList<Integer>();
                     try {
-                        if (photo) {
-                            int[] geo = new int[4];
-                            int[] lab = photoDetector.regionMap(geo);
-                            int[] regs = new int[items.size()];
-                            int n = 0;
-                            for (Detector.Item it : items) {
-                                int ci = (int) (it.x / geo[3]), cj = (int) ((it.y - geo[2]) / geo[3]);
-                                if (ci >= 0 && cj >= 0 && ci < geo[0] && cj < geo[1]) regs[n++] = lab[cj * geo[0] + ci];
-                            }
-                            loops = AlanCizgisi.contours(lab, geo[0], geo[1], geo[2], geo[3], java.util.Arrays.copyOf(regs, n), 2);
-                        } else {
-                            loops = new java.util.ArrayList<float[]>();
-                            for (Detector.Item it : items) loops.add(AlanCizgisi.roundedBox(it.x, it.y, it.w, it.h));
-                        }
+                        patternRegions(photo, items, hunt, bdg, regs, pcls);
                     } catch (Throwable t) {
-                        loops = null;
+                        regs.clear();
+                        pcls.clear();
                     }
-                    ovA.setAreas(loops);
+                    int[] ca = new int[pcls.size()];
+                    for (int i = 0; i < ca.length; i++) ca[i] = pcls.get(i);
+                    ovA.setPatterns(regs, ca);
+                    if (alanOn) {
+                        java.util.List<float[]> flat = new java.util.ArrayList<float[]>();
+                        for (java.util.List<float[]> r : regs) flat.addAll(r);
+                        ovA.setAreas(flat);
+                    } else {
+                        ovA.setAreas(null);
+                    }
                 } else {
-                    ovA.setAreas(null);
+                    ovA.setPatterns(null, null);
+                    if (alanOn) {
+                        java.util.List<float[]> loops = null;
+                        try {
+                            if (photo) {
+                                int[] geo = new int[4];
+                                int[] lab = photoDetector.regionMap(geo);
+                                int[] regs = new int[items.size()];
+                                int n = 0;
+                                for (Detector.Item it : items) {
+                                    int ci = (int) (it.x / geo[3]), cj = (int) ((it.y - geo[2]) / geo[3]);
+                                    if (ci >= 0 && cj >= 0 && ci < geo[0] && cj < geo[1]) regs[n++] = lab[cj * geo[0] + ci];
+                                }
+                                loops = AlanCizgisi.contours(lab, geo[0], geo[1], geo[2], geo[3], java.util.Arrays.copyOf(regs, n), 2);
+                            } else {
+                                loops = new java.util.ArrayList<float[]>();
+                                for (Detector.Item it : items) loops.add(AlanCizgisi.roundedBox(it.x, it.y, it.w, it.h));
+                            }
+                        } catch (Throwable t) {
+                            loops = null;
+                        }
+                        ovA.setAreas(loops);
+                    } else {
+                        ovA.setAreas(null);
+                    }
                 }
             }
+            if (pattern) items = java.util.Collections.<Detector.Item>emptyList(); // desen etiketin yerini alir
             statScans++;
             clock.endScan(all, now);
             if (saveMode && raw.isEmpty() && !lastItems.isEmpty() && emptyStreak < 2) {
@@ -1460,7 +1536,7 @@ public class CaptureService extends Service implements NisanView.Host {
                 lastCostMs = SystemClock.uptimeMillis() - t0;
                 return;
             }
-            int style = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
+            int style = styleNow == SymbolPainter.STYLE_PATTERN && !pattern ? SymbolPainter.STYLE_CODE : styleNow;
             boolean plate = prefs.getInt("zemin", 0) == 1;
             float sf = Detector.clampSize(prefs.getInt("boyut", 100)) / 100f;
             float[] nd = new float[items.size() * Detector.DISC];

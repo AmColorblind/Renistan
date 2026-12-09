@@ -55,12 +55,13 @@ final class SymbolPainter {
             0xF08296, 0xC882C8, 0x828214, 0x501E6E,
             0x0A645A, 0x8C1464, 0xE1C8A0, 0x000000, 0x808080};
 
-    /** Simge stilleri (ayarda "stil"): 2 = sayi, 3 = 3 harfli kisaltma. Eski kayitli 0 (sekil) ve 1 (harf) artik 3 sayilir. */
-    static final int STYLE_NUMBER = 2, STYLE_CODE = 3;
+    /** Simge stilleri (ayarda "stil"): 2 = sayi, 3 = 3 harfli kisaltma, 4 = desen (tarali alan; yalniz erisilebilirlik,
+     *  Android 14+ temiz karede; baska durumda 3 harf). Eski kayitli 0 (sekil) ve 1 (harf) artik 3 sayilir. */
+    static final int STYLE_NUMBER = 2, STYLE_CODE = 3, STYLE_PATTERN = 4;
 
     /** Kayitli stil degerini gecerli bir stile cevirir (eski surumde 0 = sekil, 1 = harf secilmis olabilir). */
     static int normalizeStyle(int stored) {
-        return stored == STYLE_NUMBER ? STYLE_NUMBER : STYLE_CODE;
+        return stored == STYLE_NUMBER ? STYLE_NUMBER : stored == STYLE_PATTERN ? STYLE_PATTERN : STYLE_CODE;
     }
 
     private static final int FILL = 0xFFE6E6E6;       // cerceve: acik simge
