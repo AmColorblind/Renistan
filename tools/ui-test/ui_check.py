@@ -611,12 +611,20 @@ def play_denemesi(w, h):
     time.sleep(3)
     node = find_visible(w, h, lambda t: t.startswith('Desen (taralı alan)'))
     check('U10 Desen secenegi (Play surumu)', node is not None)
+    E.log('  [tani] U10 once servis: %s' % E.service_up())
     if node is not None:
         tap_node(node)
         p = prefs_now()
         check('U10 stil=4 kaydedildi', p.get('stil') == '4', str(p))
+        E.log('  [tani] U10 desen secildi, servis: %s' % E.service_up())
         H.sahne_resim(ad)
-        time.sleep(10)
+        for k in range(5):
+            time.sleep(2)
+            E.log('  [tani] U10 sahne +%ds servis: %s' % (2 * (k + 1), E.service_up()))
+        lc = E.adb('logcat', '-d', '-t', '4000')
+        for l in lc.splitlines():
+            if ('renkayirt' in l.lower() or 'CaptureService' in l or 'AndroidRuntime' in l) and 'IMG' not in l:
+                E.log('  [tani] ' + l[:220])
         f = E.grab()
         E.emit_image('u10_desen', f, scale=2)
         cm = E.cellmap(f, base, mask) if (f is not None and base is not None and f.shape == base.shape) else None
