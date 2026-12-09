@@ -1433,8 +1433,11 @@ public class CaptureService extends Service implements NisanView.Host {
             if (settleDue) settled = true;
             clock.commit(stabilizer.scanNo() + 1, pixels);
 
-            float[] a = clean ? new float[0] : discsA;
-            float[] b = clean ? new float[0] : discsB;
+            // Etiket diskleri temiz karede de verilir: algilayici disk icini cevresindeki renkle doldurur; bu, nesnenin
+            // icindeki parlak / golgeli lekeleri de kapatip ayni nesneye iki etiket konmasini onluyor (8 Aralik ui-test U8:
+            // disksiz Basit'te ayni karoda iki GOK, PEM/EFL kumeleri goruldu).
+            float[] a = discsA;
+            float[] b = discsB;
             float[] all = new float[a.length + b.length];
             System.arraycopy(a, 0, all, 0, a.length);
             System.arraycopy(b, 0, all, a.length, b.length);
