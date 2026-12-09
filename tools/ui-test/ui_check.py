@@ -634,6 +634,19 @@ def play_denemesi(w, h):
         check('U10 desen cizildi (sahneden farkli hucre >= 40)', nc is not None and nc >= 40, 'hucre=%s' % nc)
         check('U10 servis calisiyor', E.service_up())
         crash_free('U10')
+        # U11: ekran 90 sn kapali kalinca (uygulama arka planda bosta sayilabilir) servis yasiyor mu? Erisilebilirlik
+        # yolunda on plan servisi (bildirim) yok; sistem bosta kalan arka plan servisini durdurabilir.
+        E.sh('input keyevent 26')
+        time.sleep(90)
+        E.sh('input keyevent 224')
+        time.sleep(2)
+        E.sh('wm dismiss-keyguard')
+        time.sleep(4)
+        canli = E.service_up()
+        E.log('  [bilgi] U11 ekran acildiktan sonra servis: %s' % canli)
+        check('U11 ekran kapanip acilinca servis calisiyor', canli)
+        f2 = E.grab()
+        E.emit_image('u11_ekran_acildi', f2, scale=2)
     E.adb('shell', 'am', 'force-stop', PKG)
     E.sh('settings put secure enabled_accessibility_services null')
 
