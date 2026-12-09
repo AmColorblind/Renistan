@@ -605,26 +605,27 @@ def play_denemesi(w, h):
     check('U8 Play: servis hala calisiyor', E.service_up())
     crash_free('U8')
     E.emit_image('u8_kod', last, scale=2)
-    # U10: Desen (taralı alan) stili: ayar ekranindan sec, sahneye don; etiket yerine desenler (servis durmadan)
+    # U10: Desen (taralı alan) stili. Not: uiautomator dokumu (find_visible) baglanirken erisilebilirlik servislerini
+    # gecici olarak devre disi birakir (UiAutomation) -> bizim servis durur. Bu yuzden: ayardan Desen'i sec, sonra U8'deki
+    # gibi "2. Baslat (erisilebilirlik)" ile yeniden baslat (dokum bitince servis geri baglanir).
     E.adb('logcat', '-c')
     E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
     time.sleep(3)
     node = find_visible(w, h, lambda t: t.startswith('Desen (taralı alan)'))
     check('U10 Desen secenegi (Play surumu)', node is not None)
-    E.log('  [tani] U10 once servis: %s' % E.service_up())
     if node is not None:
         tap_node(node)
         p = prefs_now()
         check('U10 stil=4 kaydedildi', p.get('stil') == '4', str(p))
-        E.log('  [tani] U10 desen secildi, servis: %s' % E.service_up())
+        time.sleep(3)
+        node = find_visible(w, h, lambda t: t.startswith('2. Başlat (erişilebilirlik)'))
+        time.sleep(2)
+        if node is not None:
+            tap_node(node)
+            time.sleep(3)
+        check('U10 servis yeniden basladi', E.service_up())
         H.sahne_resim(ad)
-        for k in range(5):
-            time.sleep(2)
-            E.log('  [tani] U10 sahne +%ds servis: %s' % (2 * (k + 1), E.service_up()))
-        lc = E.adb('logcat', '-d', '-t', '4000')
-        for l in lc.splitlines():
-            if ('renkayirt' in l.lower() or 'CaptureService' in l or 'AndroidRuntime' in l) and 'IMG' not in l:
-                E.log('  [tani] ' + l[:220])
+        time.sleep(10)
         f = E.grab()
         E.emit_image('u10_desen', f, scale=2)
         cm = E.cellmap(f, base, mask) if (f is not None and base is not None and f.shape == base.shape) else None
