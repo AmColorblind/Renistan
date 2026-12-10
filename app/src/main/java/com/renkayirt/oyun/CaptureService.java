@@ -386,10 +386,68 @@ public class CaptureService extends Service implements NisanView.Host {
 
     /** Bu uygulama icin mod: 0 Basit, 1 Karmasik. Erisilebilirlikte uygulamaya ozel ayar ("mod@paket") varsa o. */
     private int curMode() {
-        String pk = erisim ? curPkg : null;
-        if (pk != null && prefs.contains("mod@" + pk)) return prefs.getInt("mod@" + pk, 0) == 1 ? 1 : 0;
-        return prefs.getInt("mod", 0) == 1 ? 1 : 0;
+        int m = rawMode();
+        return m == 2 ? (autoPhoto ? 1 : 0) : m;
     }
+
+    /** Ayardaki mod: 0 Basit, 1 Karmasik, 2 Otomatik (erisilebilirlikte uygulamaya ozel ayar "mod@paket" varsa o). */
+    private int rawMode() {
+        String pk = erisim ? curPkg : null;
+        int m = pk != null && prefs.contains("mod@" + pk) ? prefs.getInt("mod@" + pk, 0) : prefs.getInt("mod", 0);
+        return m == 1 || m == 2 ? m : 0;
+    }
+
+    // Otomatik mod: ekranin ne kadari duz renk (bloklar), gecikmeli karar
+    private boolean autoPhoto;
+    private int autoVotes;
+    static final float AUTO_TO_PHOTO = 0.50f, AUTO_TO_SIMPLE = 0.70f;
+    private static final int AUTO_VOTES = 3;
+
+    /**
+     * Otomatik mod (bg, taramadan once): pikseller 6x6 bloklara bolunur; bloktaki en acik ve en koyu pikselin farki her
+     * renkte 20'den azsa blok "duz" sayilir. Duz oran < %50: fotograf / video gibi -> Karmasik; > %70: duz renkli ekran
+     * (bulmaca, dugme) -> Basit; arada eski karar kalir. Yeni karar ust uste 3 taramada tutarsa gecilir (oynamasin).
+     */
+    private void autoDecide(int fromRow) {
+        int w = capW, h = capH;
+        int blocks = 0, flat = 0;
+        int[] p = pixels;
+        for (int by = Math.max(fromRow, 0); by + 6 <= h; by += 6) {
+            for (int bx = 0; bx + 6 <= w; bx += 6) {
+                int rMin = 255, rMax = 0, gMin = 255, gMax = 0, bMin = 255, bMax = 0;
+                for (int y = by; y < by + 6; y += 2) {
+                    int o = y * w;
+                    for (int x = bx; x < bx + 6; x += 2) {
+                        int v = p[o + x];
+                        int r = (v >> 16) & 255, g = (v >> 8) & 255, b = v & 255;
+                        if (r < rMin) rMin = r;
+                        if (r > rMax) rMax = r;
+                        if (g < gMin) gMin = g;
+                        if (g > gMax) gMax = g;
+                        if (b < bMin) bMin = b;
+                        if (b > bMax) bMax = b;
+                    }
+                }
+                blocks++;
+                if (rMax - rMin < 20 && gMax - gMin < 20 && bMax - bMin < 20) flat++;
+            }
+        }
+        if (blocks == 0) return;
+        float f = flat / (float) blocks;
+        lastFlat = f;
+        boolean want = f < AUTO_TO_PHOTO ? true : f > AUTO_TO_SIMPLE ? false : autoPhoto;
+        if (want == autoPhoto) {
+            autoVotes = 0;
+            return;
+        }
+        if (++autoVotes >= AUTO_VOTES) {
+            autoPhoto = want;
+            autoVotes = 0;
+            resetStab = true; // yeni algilayiciyla bastan
+        }
+    }
+
+    private volatile float lastFlat = -1f; // son olculen duz oran (kayit icin)
 
     /**
      * Erisilebilirlik karesinin ek bilgisi (bg): guvenli pencere uyarisi, uygulama degisimi (etiketler silinir, ekran
@@ -427,7 +485,7 @@ public class CaptureService extends Service implements NisanView.Host {
      * yarisi, kose rozetindeki baskin renk haric; Renk avcisi aciksa yalniz o aile; buyukten kucuge en fazla 60 alan.
      * Basit: etiketlerin nesne kutulari (yuvarlatilmis). regs: her alanin halkalari (dis + delikler), cls: sinifi.
      */
-    private void patternRegions(boolean photo, List<Detector.Item> items, int hunt, int badge,
+    private void patternRegions(boolean photo, List<Detector.Item> items, int hunt, long confused, int badge,
                                 java.util.List<java.util.List<float[]>> regs, java.util.List<Integer> cls) {
         if (!photo) {
             for (Detector.Item it : items) {
@@ -449,6 +507,7 @@ public class CaptureService extends Service implements NisanView.Host {
             int a = photoDetector.regionArea(r);
             if (c <= 0 || c == badge || a < 12 || a * 2 > total) continue;
             if (hunt >= 0 && hunt < ColorGroups.MEMBERS.length && !ColorGroups.inFamily(c, hunt)) continue;
+            if (confused != 0L && ((confused >> c) & 1L) == 0L) continue;
             order[m++] = r;
         }
         final PhotoDetector pd = photoDetector;
@@ -1386,6 +1445,7 @@ public class CaptureService extends Service implements NisanView.Host {
                 else rec.grabPixels(argb, capW, capH);
                 recGrab = true;
             }
+            if (rawMode() == 2) autoDecide(photoDetector != null ? Math.max(firstRow, photoDetector.firstRow()) : firstRow);
             // Ekran degisti mi: son bilinen kareyle karsilastir (kendi simgelerimizin degisen yerleri ve dugme bolgesi haric)
             int nflag = clock.diff(pixels, firstRow, bx0, by0, bx1, by1, now);
             int roiPx = (capH - firstRow) * capW;
@@ -1473,6 +1533,13 @@ public class CaptureService extends Service implements NisanView.Host {
                 for (Detector.Item it : items) if (ColorGroups.inFamily(it.cls, hunt)) keep.add(it);
                 items = keep;
             }
+            // Karistirdigim renkler: yalniz secilen renkler gosterilir (Renk avcisiyla birlikte: ikisine de uyan)
+            long confused = ColorGroups.confusedMask(prefs);
+            if (confused != 0L && !items.isEmpty()) {
+                List<Detector.Item> keep = new java.util.ArrayList<Detector.Item>(items.size());
+                for (Detector.Item it : items) if (((confused >> it.cls) & 1L) != 0L) keep.add(it);
+                items = keep;
+            }
             statDetNs += System.nanoTime() - td0;
             // Desen (stil 4) yalniz temiz karede: taramalar desenleri gormez. Baska durumda 3 harf.
             int styleNow = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
@@ -1486,7 +1553,7 @@ public class CaptureService extends Service implements NisanView.Host {
                     java.util.List<java.util.List<float[]>> regs = new java.util.ArrayList<java.util.List<float[]>>();
                     java.util.List<Integer> pcls = new java.util.ArrayList<Integer>();
                     try {
-                        patternRegions(photo, items, hunt, bdg, regs, pcls);
+                        patternRegions(photo, items, hunt, confused, bdg, regs, pcls);
                     } catch (Throwable t) {
                         regs.clear();
                         pcls.clear();
@@ -1582,7 +1649,8 @@ public class CaptureService extends Service implements NisanView.Host {
             if (recGrab) {
                 rec.scanInfo("nf=" + nflag + " S=" + (sceneChanged ? 1 : 0) + " q=" + quietScans + " pt=" + pendTries
                         + " bek=" + (stabilizer.hasPending() ? 1 : 0) + " ch=" + (changed ? 1 : 0) + " oturma=" + (settleDue ? 1 : 0)
-                        + " ham=" + raw.size() + " acik=" + (gateOpen ? 1 : 0));
+                        + " ham=" + raw.size() + " acik=" + (gateOpen ? 1 : 0)
+                        + " mod=" + (photo ? 1 : 0) + (rawMode() == 2 ? " oto=" + Math.round(lastFlat * 100) : ""));
                 rec.commit(items, statLines, now);
             }
             lastCostMs = SystemClock.uptimeMillis() - t0;

@@ -29,6 +29,16 @@ final class ColorGroups {
         return Dil.en ? SHORT_EN[f] : SHORT[f];
     }
 
+    /** Kirmizi-yesil renk korlugunde sik karisan renkler (hazir secim): Turuncu, Somon, Kirmizi, Cam, Yesil, Limon,
+     *  Kahverengi, Nane, Gul, Zeytin. */
+    static final int[] RED_GREEN = {3, 4, 5, 10, 11, 12, 15, 19, 22, 24};
+
+    /** "Karistirdigim renkler" acik ve secim bos degilse secilen renklerin bit maskesi (bit = renk numarasi), yoksa 0. */
+    static long confusedMask(android.content.SharedPreferences p) {
+        if (p == null || !p.getBoolean("karisik_on", false)) return 0L;
+        return p.getLong("karisik", 0L);
+    }
+
     /** Her ailenin renk numaralari, acıktan koyuya. */
     static final int[][] MEMBERS = {
             {22, 4, 5},        // Gul, Somon, Kirmizi

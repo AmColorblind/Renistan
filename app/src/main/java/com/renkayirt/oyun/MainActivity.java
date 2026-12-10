@@ -198,6 +198,19 @@ public class MainActivity extends Activity {
                         + "With very fast moving images, labels may come late or stay in the old place for a moment.");
     }
 
+    private static String otoShort() {
+        return t("Ekrana bakıp Basit ya da Karmaşık'ı kendisi seçer.", "Picks Simple or Complex by itself by looking at the screen.");
+    }
+
+    private static String otoLong() {
+        return t("Otomatik: ekranın ne kadarının düz renk olduğuna bakar. Düz renkli ekranda (bulmaca, düğmeler) Basit, "
+                        + "fotoğraf ve videoda Karmaşık çalışır. Karar birkaç taramada bir değişir, ekran değişmedikçe oynamaz. "
+                        + "Aşağıdaki yoğunluk ve hız ayarları Karmaşık'a geçince geçerlidir.",
+                "Automatic: looks at how much of the screen is flat color. On flat screens (puzzles, buttons) it runs "
+                        + "Simple, on photos and video Complex. The choice changes only after a few scans and stays put while "
+                        + "the screen does not change. The density and speed settings below apply when it is in Complex.");
+    }
+
     /** Kisa, tek parca gri not (acilir kapanir degil). */
     private TextView note(LinearLayout parent, String s) {
         TextView t = new TextView(this);
@@ -439,8 +452,8 @@ public class MainActivity extends Activity {
                 final String key = "mod@" + sonUyg;
                 RadioGroup g = new RadioGroup(this);
                 String[] opts = {t("Genel ayar (aşağıdaki Mod)", "General setting (Mode below)"), t("Basit", "Simple"),
-                        t("Karmaşık", "Complex")};
-                int cur = prefs.contains(key) ? (prefs.getInt(key, 0) == 1 ? 2 : 1) : 0;
+                        t("Karmaşık", "Complex"), t("Otomatik", "Automatic")};
+                int cur = prefs.contains(key) ? 1 + Math.max(0, Math.min(2, prefs.getInt(key, 0))) : 0;
                 for (int i = 0; i < opts.length; i++) {
                     RadioButton rb = new RadioButton(this);
                     rb.setText(opts[i]);
@@ -454,7 +467,7 @@ public class MainActivity extends Activity {
                     public void onCheckedChanged(RadioGroup group, int id) {
                         int i = id - 700;
                         if (i == 0) prefs.edit().remove(key).apply();
-                        else prefs.edit().putInt(key, i == 2 ? 1 : 0).apply();
+                        else prefs.edit().putInt(key, i - 1).apply();
                     }
                 });
                 root.addView(g);
@@ -649,6 +662,25 @@ public class MainActivity extends Activity {
                                 + "The screen gets simpler, \"where are the reds?\" is answered at a glance, and the phone "
                                 + "draws less. The members of each family are in the list at the bottom. Applies at once."));
 
+        // Karistirdigim renkler: yalniz secilen renklere etiket / desen (ekran sadelesir)
+        label(root, t("Karıştırdığım renkler", "Colors I mix up"), 18, true);
+        checkBox(root, t("Yalnız seçtiğim renkleri göster", "Show only the colors I chose"), "karisik_on", false);
+        final Button pickBtn = button(root, confusedText(), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickConfused((Button) v);
+            }
+        });
+        new Info(root, t("Yalnız sana karışan renklere etiket konur.", "Only the colors you mix up get a label."),
+                t("Listeden karıştırdığın renkleri işaretle ve kutuyu aç: ekranda yalnız o renklere etiket (ya da desen) "
+                                + "konur, diğerleri boş kalır. \"Kırmızı-yeşil\" düğmesi bu tür renk körlüğünde en sık karışan "
+                                + "renkleri seçer (turuncu, somon, kırmızı, çam, yeşil, limon, kahverengi, nane, gül, zeytin). "
+                                + "Renk avcısı da açıksa ikisine birden uyan renkler gösterilir.",
+                        "Mark the colors you mix up and turn on the box: only those colors get a label (or pattern), "
+                                + "the others stay empty. The \"Red-green\" button picks the colors most often mixed up with "
+                                + "this kind of color blindness (orange, salmon, red, forest, green, lime, brown, mint, rose, olive). "
+                                + "With Color hunter also on, colors that fit both are shown."));
+
         // Bozuk sanilmasin: hangi renkler neden etiketlenmez (7 Aralik, Hasan)
         new Info(root, t("Bazı renkler neden etiketlenmez?", "Why are some colors not labeled?"),
                 t("• Etiket, rengin yeterince büyük tek parça olduğu yere konur. Yaklaşık 2 milimetreden küçük renk "
@@ -682,14 +714,16 @@ public class MainActivity extends Activity {
         final Pick modePick = new Pick() {
             @Override
             public void picked(int index) {
-                karmasik.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
+                karmasik.setVisibility(index >= 1 ? View.VISIBLE : View.GONE);
                 if (modeInfoRef[0] != null) {
-                    if (index == 1) modeInfoRef[0].set(karmasikShort(), karmasikLong());
+                    if (index == 2) modeInfoRef[0].set(otoShort(), otoLong());
+                    else if (index == 1) modeInfoRef[0].set(karmasikShort(), karmasikLong());
                     else modeInfoRef[0].set(basitShort(), basitLong());
                 }
             }
         };
-        addRadios(root, new String[]{t("Basit", "Simple"), t("Karmaşık", "Complex")}, "mod", 300, 0, modePick);
+        addRadios(root, new String[]{t("Basit", "Simple"), t("Karmaşık", "Complex"), t("Otomatik", "Automatic")}, "mod", 300,
+                0, modePick);
         modeInfoRef[0] = new Info(root, basitShort(), basitLong());
         root.addView(karmasik);
 
@@ -729,7 +763,8 @@ public class MainActivity extends Activity {
                                 + "(video) labels refresh sooner, but the phone heats up and the battery drains fast. "
                                 + "If the phone gets very hot, the app slows down by itself. If it heats up, go back to Normal. "
                                 + "If the screen does not change, the scan is skipped; so speed matters only for moving images."));
-        modePick.picked(prefs.getInt("mod", 0) == 1 ? 1 : 0);
+        int modeNow = prefs.getInt("mod", 0);
+        modePick.picked(modeNow == 1 || modeNow == 2 ? modeNow : 0);
 
         saveBox = checkBox(root, t("Güç tasarrufu modu (deneysel)", "Power saving mode (experimental)"), "tasarruf",
                 CaptureService.SAVE_DEFAULT);
@@ -809,6 +844,69 @@ public class MainActivity extends Activity {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
         }
+    }
+
+    /** "Karistirdigim renkler" dugmesinin yazisi: kac renk secili. */
+    private String confusedText() {
+        long m = prefs.getLong("karisik", 0L);
+        int n = Long.bitCount(m & ~1L);
+        return t("Renkleri seç (" + n + " seçili)", "Choose colors (" + n + " chosen)");
+    }
+
+    /** Coklu secim penceresi: 30 renk, aile sirasinda (aciktan koyuya). Kirmizi-yesil hazir secimi ve temizle. */
+    private void pickConfused(final Button btn) {
+        int[] rows = ColorGroups.rows();
+        int n = 0;
+        for (int r : rows) if (r > 0) n++;
+        final int[] cls = new int[n];
+        String[] names = new String[n];
+        final boolean[] on = new boolean[n];
+        long m = prefs.getLong("karisik", 0L);
+        int i = 0;
+        for (int r : rows) {
+            if (r <= 0) continue;
+            cls[i] = r;
+            String nm = SymbolPainter.name(r);
+            int par = nm.indexOf(" (");
+            names[i] = (par > 0 ? nm.substring(0, par) : nm) + "  " + SymbolPainter.code(r);
+            on[i] = ((m >> r) & 1L) != 0L;
+            i++;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(t("Karıştırdığım renkler", "Colors I mix up"))
+                .setMultiChoiceItems(names, on, new android.content.DialogInterface.OnMultiChoiceClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which, boolean checked) {
+                        on[which] = checked;
+                    }
+                })
+                .setPositiveButton(t("Tamam", "OK"), new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        long mm = 0L;
+                        for (int k = 0; k < cls.length; k++) if (on[k]) mm |= 1L << cls[k];
+                        prefs.edit().putLong("karisik", mm).apply();
+                        btn.setText(confusedText());
+                    }
+                })
+                .setNeutralButton(t("Kırmızı-yeşil", "Red-green"), new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        long mm = 0L;
+                        for (int c : ColorGroups.RED_GREEN) mm |= 1L << c;
+                        prefs.edit().putLong("karisik", mm).putBoolean("karisik_on", true).apply();
+                        btn.setText(confusedText());
+                        recreate(); // kutu isaretli gorunsun
+                    }
+                })
+                .setNegativeButton(t("Temizle", "Clear"), new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        prefs.edit().putLong("karisik", 0L).apply();
+                        btn.setText(confusedText());
+                    }
+                })
+                .show();
     }
 
     /** Test icin olan ayarlar (normal kullaniciya gorunmez). */
