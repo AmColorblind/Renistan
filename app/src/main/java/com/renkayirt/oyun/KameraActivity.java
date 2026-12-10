@@ -83,8 +83,7 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
     private volatile int capW, capH;
     private int[] px;                          // is parcacigi
     private volatile int[] lastPx;             // donmus karede nokta okumak icin
-    private volatile PhotoDetector pd;
-    private final Stabilizer stab = new Stabilizer();
+    private volatile KareEtiket pd;            // ortak etiketleyici (Karmasik algilayici + yumusatma)
     private final AtomicBoolean busy = new AtomicBoolean();
     private volatile float probeX = 0.5f, probeY = 0.5f; // goruntu icinde oran
 
@@ -203,6 +202,21 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
             }
         });
         bar.addView(row);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        rowButton(row2, t("Kaydet", "Save"), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveLabeled(false);
+            }
+        });
+        rowButton(row2, t("Gönder", "Send"), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveLabeled(true);
+            }
+        });
+        bar.addView(row2);
         root.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         MainActivity.fitSystemBars(root);
         setContentView(root);
@@ -268,10 +282,7 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
         capH = ch;
         px = new int[cw * ch];
         lastPx = null;
-        pd = new PhotoDetector(cw, ch, true);
-        pd.setHold(true);
-        pd.setSymbolDiscs(new float[0], 0);
-        stab.reset();
+        pd = new KareEtiket(cw, ch, true);
         bmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888);
         busy.set(false);
     }
@@ -487,81 +498,59 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
         }
     };
 
-    /** Is parcacigi: algila, yumusat, suz, ciz; ortadaki noktanin rengini yaz. */
+    /** Is parcacigi: algila, yumusat, suz, ciz; noktanin rengini yaz. */
     private void scan(Bitmap b) {
         if (b != bmp || b.getWidth() != capW || b.getHeight() != capH) return; // boyut degisti
         int[] p = px;
         b.getPixels(p, 0, capW, 0, 0, capW, capH);
-        List<Detector.Item> raw = pd.detect(p, prefs.getInt("yogun", PhotoDetector.MID));
-        int badge = pd.badge();
-        List<Detector.Item> items = stab.update(raw, true);
-        int hunt = prefs.getInt("avci", -1);
-        long confused = ColorGroups.confusedMask(prefs);
-        if ((hunt >= 0 && hunt < ColorGroups.MEMBERS.length) || confused != 0L) {
-            List<Detector.Item> keep = new java.util.ArrayList<Detector.Item>(items.size());
-            for (Detector.Item it : items) {
-                if (hunt >= 0 && hunt < ColorGroups.MEMBERS.length && !ColorGroups.inFamily(it.cls, hunt)) continue;
-                if (confused != 0L && ((confused >> it.cls) & 1L) == 0L) continue;
-                keep.add(it);
-            }
-            items = keep;
-            if (badge > 0 && hunt >= 0 && hunt < ColorGroups.MEMBERS.length && !ColorGroups.inFamily(badge, hunt)) badge = 0;
-            if (badge > 0 && confused != 0L && ((confused >> badge) & 1L) == 0L) badge = 0;
-        }
-        int style = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
-        if (style == SymbolPainter.STYLE_PATTERN) {
-            java.util.List<java.util.List<float[]>> regs = new java.util.ArrayList<java.util.List<float[]>>();
-            java.util.List<Integer> cls = new java.util.ArrayList<Integer>();
-            try {
-                Desen.photoRegions(pd, hunt, confused, badge, regs, cls);
-            } catch (Throwable t) {
-                regs.clear();
-                cls.clear();
-            }
-            int[] ca = new int[cls.size()];
-            for (int i = 0; i < ca.length; i++) ca[i] = cls.get(i);
-            ov.setPatterns(regs, ca);
-            items = Collections.<Detector.Item>emptyList(); // desen etiketin yerini alir
-            style = SymbolPainter.STYLE_CODE;
-        } else {
-            ov.setPatterns(null, null);
-        }
-        boolean plate = prefs.getInt("zemin", 0) == 1;
-        float sf = Detector.clampSize(prefs.getInt("boyut", 100)) / 100f;
-        ov.update(items, capW, capH, style, sf, badge, plate);
+        pd.run(p, prefs, ov);
         lastPx = p.clone();
         readProbe(p);
     }
 
-    /** Noktanin cevresindeki 5x5 pikselin ortalamasi -> renk adi ve kodu. */
     private void readProbe(int[] p) {
-        if (p == null) return;
-        int cx = Math.round(probeX * (capW - 1)), cy = Math.round(probeY * (capH - 1));
-        long r = 0, g = 0, bl = 0;
-        int n = 0;
-        for (int y = cy - 2; y <= cy + 2; y++) {
-            if (y < 0 || y >= capH) continue;
-            for (int x = cx - 2; x <= cx + 2; x++) {
-                if (x < 0 || x >= capW) continue;
-                int v = p[y * capW + x];
-                r += (v >> 16) & 255;
-                g += (v >> 8) & 255;
-                bl += v & 255;
-                n++;
+        showText(t("Noktadaki renk: ", "Color at the dot: ") + KareEtiket.probeText(p, capW, capH, probeX, probeY));
+    }
+
+    /**
+     * Etiketli goruntuyu kaydeder (send: sonra gonderir). Goruntu donmamissa once dondurulur ki etiketler resme otursun.
+     * TextureView'in tam boy kopyasi + katman (nokta haric).
+     */
+    private void saveLabeled(final boolean send) {
+        if (session == null || !tv.isAvailable()) return;
+        if (!frozen) setFrozen(true);
+        final Bitmap full;
+        try {
+            full = tv.getBitmap();
+        } catch (Exception e) {
+            return;
+        }
+        if (full == null) return;
+        Canvas c = new Canvas(full);
+        ov.draw(c);
+        final Handler h = workH;
+        Runnable job = new Runnable() {
+            @Override
+            public void run() {
+                final android.net.Uri u = KareEtiket.save(KameraActivity.this, full);
+                full.recycle();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (u == null) {
+                            android.widget.Toast.makeText(KameraActivity.this, t("Kaydedilemedi", "Could not save"),
+                                    android.widget.Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        android.widget.Toast.makeText(KameraActivity.this, t("Galeriye kaydedildi (Resimler/RenkAyirt)",
+                                "Saved to the gallery (Pictures/RenkAyirt)"), android.widget.Toast.LENGTH_SHORT).show();
+                        if (send) KareEtiket.share(KameraActivity.this, u);
+                    }
+                });
             }
-        }
-        if (n == 0) return;
-        int rgb = (int) (r / n) << 16 | (int) (g / n) << 8 | (int) (bl / n);
-        int c = Detector.nameOf(0xFF000000 | rgb);
-        String s;
-        if (c > 0) {
-            String nm = SymbolPainter.name(c);
-            int par = nm.indexOf(" (");
-            s = (par > 0 ? nm.substring(0, par) : nm) + "  " + SymbolPainter.code(c);
-        } else {
-            s = "?";
-        }
-        showText(t("Noktadaki renk: ", "Color at the dot: ") + s);
+        };
+        if (h != null) h.post(job);
+        else new Thread(job).start();
     }
 
     // TextureView

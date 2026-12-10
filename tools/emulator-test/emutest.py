@@ -563,12 +563,14 @@ def crash_log(label):
 
 
 def ilk_ayar(pkg=None):
-    """Kurulumdan hemen sonra: Turkce arayuz (emulator dili Ingilizce olabilir; dokunuslar Turkce metin arar) ve olcum
-    yazisi acik (8 Aralik'tan beri varsayilan kapali; hiz ve titreme o yazidan okunur)."""
+    """Kurulumdan hemen sonra: Turkce arayuz (emulator dili Ingilizce olabilir; dokunuslar Turkce metin arar), olcum
+    yazisi acik (8 Aralik'tan beri varsayilan kapali; hiz ve titreme o yazidan okunur) ve ilk acilis tanitimi gosterilmis
+    sayilir (10 Aralik'tan beri ilk acilista tam ekran tanitim cikar; dugmeleri kapatirdi)."""
     import tempfile
     pkg = pkg or PKG
     xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
-           "    <int name=\"dil\" value=\"1\" />\n    <boolean name=\"olcum\" value=\"true\" />\n</map>\n")
+           "    <int name=\"dil\" value=\"1\" />\n    <boolean name=\"olcum\" value=\"true\" />\n"
+           "    <boolean name=\"rehber\" value=\"true\" />\n</map>\n")
     fd, yol = tempfile.mkstemp(suffix='.xml')
     with os.fdopen(fd, 'w') as f:
         f.write(xml)

@@ -67,6 +67,12 @@ final class ColorGroups {
         return out;
     }
 
+    /** Rengin ailesi (0..9); bulunamazsa -1. */
+    static int familyOf(int cls) {
+        for (int f = 0; f < MEMBERS.length; f++) for (int k : MEMBERS[f]) if (k == cls) return f;
+        return -1;
+    }
+
     /** Renk numarasi (1..30) bu ailede mi? Aile numarasi gecersizse true (filtre yok). */
     static boolean inFamily(int cls, int family) {
         if (family < 0 || family >= MEMBERS.length) return true;

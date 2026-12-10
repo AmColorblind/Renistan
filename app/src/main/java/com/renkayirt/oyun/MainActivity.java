@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private CheckBox saveBox;
     private LegendView legend;
+    private View lines;
     private int verTaps;
     private long verTapAt;
 
@@ -68,7 +69,9 @@ public class MainActivity extends Activity {
 
     /** Ayar degisince simge listesi yeniden cizilir (tarama yapmaz, sadece cizim). */
     private void refreshViews() {
+        SymbolPainter.load(prefs, null);
         if (legend != null) legend.invalidate();
+        if (lines != null) lines.invalidate();
     }
 
     private TextView label(LinearLayout parent, String s, int sp, boolean bold) {
@@ -330,8 +333,106 @@ public class MainActivity extends Activity {
         b.setText(s);
         b.setAllCaps(false);
         b.setOnClickListener(l);
-        parent.addView(b);
+        styleButton(b, s.startsWith("1. ") || s.startsWith("2. "));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(4);
+        lp.bottomMargin = dp(4);
+        parent.addView(b, lp);
         return b;
+    }
+
+    // ------------------------------------------------------------ koyu kartlar (10 Aralik 2026, Hasan'in secimi)
+    static final int PAGE_BG = 0xFF131417, CARD_BG = 0xFF24272C, ACCENT = 0xFFFFD84D;
+
+    /** Yuvarlak koseli dugme: ana adimlar (1., 2.) sari zemin siyah yazi, digerleri koyu gri zemin beyaz yazi. */
+    private void styleButton(Button b, boolean primary) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(dp(14));
+        g.setColor(primary ? ACCENT : 0xFF3A3F47);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(primary ? 0x40000000 : 0x40FFFFFF), g, null));
+        b.setTextColor(primary ? 0xFF000000 : 0xFFFFFFFF);
+        b.setTextSize(15);
+        b.setMinHeight(dp(50));
+        b.setPadding(dp(14), dp(10), dp(14), dp(10));
+        b.setStateListAnimator(null);
+    }
+
+    /** Kart basligi: cardify() bu yazidan baslayip bir sonraki basliga kadar olan her seyi bir karta koyar. */
+    private TextView section(LinearLayout parent, String title) {
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(19);
+        t.setTextColor(ACCENT);
+        t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+        t.setPadding(0, 0, 0, dp(6));
+        t.setTag("kart");
+        parent.addView(t);
+        return t;
+    }
+
+    /** Sayfanin cocuklarini kartlara toplar: ilk basliktan oncekiler (ad + giris) kartsiz kalir. */
+    private void cardify(LinearLayout page) {
+        java.util.List<View> kids = new java.util.ArrayList<View>();
+        for (int i = 0; i < page.getChildCount(); i++) kids.add(page.getChildAt(i));
+        page.removeAllViews();
+        LinearLayout card = null;
+        for (View v : kids) {
+            if ("kart".equals(v.getTag())) {
+                card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+                g.setCornerRadius(dp(18));
+                g.setColor(CARD_BG);
+                card.setBackground(g);
+                card.setPadding(dp(16), dp(14), dp(16), dp(14));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                lp.topMargin = dp(12);
+                page.addView(card, lp);
+            }
+            ViewGroupHelper.add(card != null ? card : page, v);
+        }
+    }
+
+    /** Kaydirma cubugu ayari: baslik "ad: %deger", min..max, kaydedilir; degisince on (null olabilir) cagrilir. */
+    private SeekBar slider(LinearLayout parent, final String title, final String key, final int min, int max, int def,
+                           final Runnable on) {
+        final TextView lab = label(parent, "", 16, true);
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(max - min);
+        int cur = Math.max(min, Math.min(max, prefs.getInt(key, def)));
+        sb.setProgress(cur - min);
+        lab.setText(title + ": %" + cur);
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                int v = min + progress;
+                lab.setText(title + ": %" + v);
+                if (!fromUser) return;
+                prefs.edit().putInt(key, v).apply();
+                SymbolPainter.load(prefs, null);
+                refreshViews();
+                if (on != null) on.run();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar s) { }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar s) { }
+        });
+        parent.addView(sb);
+        return sb;
+    }
+
+    /** Gorunum tasima: eski ebeveynden cikarip yenisine ekler. */
+    private static final class ViewGroupHelper {
+        static void add(LinearLayout to, View v) {
+            if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
+            android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp != null) to.addView(v, lp);
+            else to.addView(v);
+        }
     }
 
     private String needOverlayText() {
@@ -343,11 +444,12 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         prefs = getSharedPreferences("ayar", Context.MODE_PRIVATE);
         Dil.load(prefs);
+        SymbolPainter.load(prefs, null);
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(0xFF202124);
+        sv.setBackgroundColor(PAGE_BG);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(24), dp(20), dp(32));
+        root.setPadding(dp(14), dp(20), dp(14), dp(32));
         sv.addView(root);
 
         label(root, "RenkAyırt", 26, true);
@@ -367,6 +469,7 @@ public class MainActivity extends Activity {
         intro.view.setTextSize(15);
         intro.view.setTextColor(0xFFFFFFFF);
 
+        section(root, t("Başlat", "Start"));
         status = label(root, "", 16, true);
 
         // Olcum goruntusu: yuzen dugmeye uzun basildigi andaki ekranin dondurulmus olcumu
@@ -432,23 +535,17 @@ public class MainActivity extends Activity {
                             moveTaskToBack(true);
                         }
                     });
-            checkBox(root, t("Etiket alanını göster (sarı çizgi)", "Show label areas (yellow line)"), "alan", true);
-            new Info(root, t("Etiket alanı ne gösterir?", "What does the label area show?"),
-                    t("Her etiketin ölçtüğü alanın sınırını sarı-siyah ince bir çizgiyle çizer; çizgi algılanan alanın "
-                                    + "kendi biçimini izler. Yalnız erişilebilirlik ile ve Android 14 ve üstünde çalışır: bu yolda "
-                                    + "çizgiler uygulamanın gördüğü görüntüye girmez, ölçümü bozmaz. Ekran yakalama ile başlatınca "
-                                    + "çizilmez (orada yüzen düğmeye uzun basıp \"ölçümü göster\"i kullan). Ayar anında geçerli olur.",
-                            "Draws a thin yellow-black line around the area each label measured; the line follows the "
-                                    + "shape of the detected area. Works only with accessibility on Android 14 and newer: this "
-                                    + "way the lines do not get into the image the app reads. With screen capture they are not "
-                                    + "drawn (hold the floating button and use \"show the measurement\" instead). Applies at once."));
         }
-        // Uygulamaya gore mod (yalniz erisilebilirlik: on plandaki uygulamayi bilir). Son kullanilan uygulama icin secim.
+        // Uygulamaya gore mod ve gorunus (yalniz erisilebilirlik: on plandaki uygulamayi bilir). Son kullanilan uygulama
+        // icin secim. Kendi kartinda, Durdur'dan sonra (perApp sonra sayfaya tasinir).
+        final LinearLayout perApp = new LinearLayout(this);
+        perApp.setOrientation(LinearLayout.VERTICAL);
         if (ErisimKoprusu.built()) {
             final String sonUyg = prefs.getString("son_uyg", null);
             if (sonUyg != null) {
                 String ad = prefs.getString("son_uyg_ad", sonUyg);
-                label(root, t("Bu uygulamada mod: ", "Mode in this app: ") + ad, 16, true);
+                section(perApp, t("Bu uygulama: ", "This app: ") + ad);
+                label(perApp, t("Mod", "Mode"), 16, true);
                 final String key = "mod@" + sonUyg;
                 RadioGroup g = new RadioGroup(this);
                 String[] opts = {t("Genel ayar (aşağıdaki Mod)", "General setting (Mode below)"), t("Basit", "Simple"),
@@ -470,8 +567,8 @@ public class MainActivity extends Activity {
                         else prefs.edit().putInt(key, i - 1).apply();
                     }
                 });
-                root.addView(g);
-                new Info(root, t("Uygulama değişince mod kendiliğinden değişir.", "The mode changes by itself when you switch apps."),
+                perApp.addView(g);
+                new Info(perApp, t("Uygulama değişince mod kendiliğinden değişir.", "The mode changes by itself when you switch apps."),
                         t("Erişilebilirlik ile çalışırken uygulama hangi uygulamada olduğunu bilir. Burada son kullandığın "
                                         + "uygulama için Basit ya da Karmaşık seçersen, o uygulamaya her dönüşünde bu mod kullanılır "
                                         + "(örneğin oyunda Basit, galeride Karmaşık). \"Genel ayar\" seçiliyse aşağıdaki Mod geçerlidir. "
@@ -480,6 +577,7 @@ public class MainActivity extends Activity {
                                         + "for the app you used last, that mode is used every time you go back to it (for example "
                                         + "Simple in a game, Complex in the gallery). With \"General setting\" the Mode below applies. "
                                         + "When you switch apps, the labels are removed at once and the new screen is scanned."));
+                buildPerAppLook(perApp, sonUyg);
             }
         }
         button(root, ErisimKoprusu.built()
@@ -512,6 +610,9 @@ public class MainActivity extends Activity {
             }
         });
 
+        while (perApp.getChildCount() > 0) ViewGroupHelper.add(root, perApp.getChildAt(0));
+
+        section(root, t("Araçlar", "Tools"));
         // Nisangah: kucuk bir yerin rengi (surüklenebilir arti + buyutec). Etiketler calisirken acilir.
         button(root, t("Nişangâh: küçük bir yerin rengini öğren", "Crosshair: find the color of a small spot"),
                 new View.OnClickListener() {
@@ -556,9 +657,27 @@ public class MainActivity extends Activity {
                                 + "dot. \"Freeze\" stops the picture, and you can still move the dot on it. In the dark, "
                                 + "\"Torch\". The color of the light and the camera can shift colors a little: less exact than "
                                 + "screen labels. The picture is processed only on the phone and is not saved."));
+        button(root, t("Resim modu: galerideki resmi etiketle", "Picture mode: label a picture from the gallery"),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        startActivity(new Intent(MainActivity.this, ResimActivity.class));
+                    }
+                });
+        new Info(root, t("Galeriden seç ya da resimde Paylaş → RenkAyırt.", "Pick from the gallery, or Share → RenkAyırt on a picture."),
+                t("Bir resim seç (ya da WhatsApp, galeri gibi bir uygulamada resmi aç, Paylaş → RenkAyırt). Resimdeki renklere "
+                                + "etiket konur. İki parmakla büyütüp kaydırınca görünen kısım yeniden etiketlenir: küçük yerler de "
+                                + "etiket alır. Dokunduğun yerin rengi altta yazar. \"Kaydet\" etiketli hali galeriye (Resimler/"
+                                + "RenkAyirt) kaydeder, \"Gönder\" başkasına yollar. Kamera ekranında da aynı iki düğme var. "
+                                + "Resim yalnız telefonda işlenir.",
+                        "Pick a picture (or open a picture in an app like WhatsApp or the gallery, Share → RenkAyırt). The "
+                                + "colors in it get labels. Zoom and move with two fingers: the visible part is labeled again, so "
+                                + "small spots get labels too. The color where you tap is shown at the bottom. \"Save\" saves "
+                                + "the labeled picture to the gallery (Pictures/RenkAyirt), \"Send\" sends it to someone. The "
+                                + "camera screen has the same two buttons. The picture is processed only on the phone."));
 
         // Dil / Language: telefona gore (varsayilan), Turkce, English. Degisince ekran yeniden kurulur.
-        label(root, "Dil / Language", 18, true);
+        section(root, "Dil / Language");
         addRadios(root, new String[]{t("Telefonun dili", "Phone language"), "Türkçe", "English"}, "dil", 600, Dil.AUTO,
                 new Pick() {
                     @Override
@@ -568,7 +687,8 @@ public class MainActivity extends Activity {
                     }
                 });
 
-        label(root, t("Simge stili", "Label style"), 18, true);
+        section(root, t("Etiket görünüşü", "Label look"));
+        label(root, t("Simge stili", "Label style"), 16, true);
         note(root, t("Simge listesi en altta.", "The list of labels is at the bottom."));
         RadioGroup styles = new RadioGroup(this);
         // Sekil ve harf stilleri kaldirildi (1 Aralik 2026): kayitli deger 2 = sayi, 3 = 3 harf; eski 0 / 1 -> 3 harf
@@ -639,7 +759,7 @@ public class MainActivity extends Activity {
         });
         root.addView(size);
 
-        label(root, t("Simge zemini", "Label background"), 18, true);
+        label(root, t("Simge zemini", "Label background"), 16, true);
         addRadios(root, new String[]{t("Çerçeve (açık simge, siyah kenarlık)", "Outline (light text, black edge)"),
                         t("Sarı plaka (sarı zemine siyah simge)", "Yellow plate (black text on yellow)")},
                 "zemin", 500, 0);
@@ -650,9 +770,38 @@ public class MainActivity extends Activity {
                         "Outline: very clear on dark colors. Yellow plate: black text on yellow; easy to read on light "
                                 + "and dark colors (yellow is a color that color blind people also see well). "
                                 + "You can see both in the list at the bottom."));
+        slider(root, t("Saydamlık (görünürlük)", "Opacity"), "saydam", 30, 100, 100, null);
+        note(root, t("%100 tam görünür; azaldıkça etiketin altı görünür.", "100% fully visible; lower shows what is under the label."));
+        slider(root, t("Harf kenarı kalınlığı", "Letter edge thickness"), "kenar", 40, 180, 100, null);
+        note(root, t("Harflerin siyah kenarı (sarı plakada etkisi yok).", "The black edge of the letters (no effect on the yellow plate)."));
+
+        label(root, t("Etiket alanı", "Label area"), 16, true);
+        checkBox(root, t("Etiket alanını göster (renge özel çizgi)", "Show label areas (line per color)"), "alan", true)
+                .setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton cb, boolean on) {
+                        prefs.edit().putBoolean("alan", on).apply();
+                        refreshViews();
+                    }
+                });
+        new Info(root, t("Her renk ailesinin kendi çizgisi var.", "Every color family has its own line."),
+                t("Etiketin ölçtüğü alanın sınırı çizilir; çizgi alanın kendi şeklini izler (köşeli kutu değil). Çizginin "
+                                + "türü renk ailesini söyler (aşağıdaki liste): Kırmızılar uzun kesik, Turuncular kesik-nokta, "
+                                + "Sarılar nokta, Yeşiller düz, Turkuazlar kısa kesik, Maviler çift çizgi, Morlar kesik-iki nokta, "
+                                + "Pembeler halka zinciri, Kahveler zikzak, beyaz-gri-siyah çentikli. Kamera ve resim modunda "
+                                + "her zaman; ekranda yalnız erişilebilirlik ile Android 14 ve üstünde çalışır (ekran yakalamada "
+                                + "çizgi görüntüye girip ölçümü bozardı).",
+                        "The border of the area each label measured is drawn; the line follows the shape of the area (not a "
+                                + "box). The kind of line tells the color family (list below): Reds long dashes, Oranges "
+                                + "dash-dot, Yellows dots, Greens solid, Turquoises short dashes, Blues double line, Purples "
+                                + "dash-dot-dot, Pinks ring chain, Browns zigzag, white-gray-black ticks. Always in camera and "
+                                + "picture mode; on the screen only with accessibility on Android 14 and newer (with screen "
+                                + "capture the line would get into the image and spoil the measurement)."));
+        lines = new LineLegend(this);
+        root.addView(lines);
 
         // Renk avcisi: yalniz bir renk ailesine simge koy (ekran sadelesir; "kirmizilar nerede?")
-        label(root, t("Renk avcısı", "Color hunter"), 18, true);
+        section(root, t("Renk avcısı", "Color hunter"));
         Spinner huntPick = new Spinner(this);
         String[] huntOpts = new String[ColorGroups.TITLES.length + 1];
         huntOpts[0] = t("Kapalı (tüm renkler)", "Off (all colors)");
@@ -683,7 +832,7 @@ public class MainActivity extends Activity {
                                 + "draws less. The members of each family are in the list at the bottom. Applies at once."));
 
         // Karistirdigim renkler: yalniz secilen renklere etiket / desen (ekran sadelesir)
-        label(root, t("Karıştırdığım renkler", "Colors I mix up"), 18, true);
+        section(root, t("Karıştırdığım renkler", "Colors I mix up"));
         checkBox(root, t("Yalnız seçtiğim renkleri göster", "Show only the colors I chose"), "karisik_on", false);
         final Button pickBtn = button(root, confusedText(), new View.OnClickListener() {
             @Override
@@ -727,7 +876,7 @@ public class MainActivity extends Activity {
 
         // Mod: Basit (net, düz renkler) ya da Karmaşık (iç içe renkler, video). Yoğunluk ve hız yalnız Karmaşık'ta görünür;
         // Basit'in hızı sabittir (CaptureService.GAP_BASE_MS).
-        label(root, t("Mod", "Mode"), 18, true);
+        section(root, t("Mod", "Mode"));
         final LinearLayout karmasik = new LinearLayout(this);
         karmasik.setOrientation(LinearLayout.VERTICAL);
         final Info[] modeInfoRef = new Info[1];
@@ -794,6 +943,13 @@ public class MainActivity extends Activity {
                         "Pauses screen capture between frames so the phone heats up less. "
                                 + "If it does not work on this phone, it turns itself off."));
 
+        section(root, t("Hakkında", "About"));
+        button(root, t("Tanıtımı yeniden göster", "Show the introduction again"), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Rehber.show(MainActivity.this, prefs);
+            }
+        });
         // Gelistirici (test) araclari: surum satirina 5 kez dokununca gorunur
         final LinearLayout dev = new LinearLayout(this);
         dev.setOrientation(LinearLayout.VERTICAL);
@@ -825,7 +981,7 @@ public class MainActivity extends Activity {
 
         // Yalniz ayri DENEY uygulamasinda (com.renkayirt.oyun.deney, tools/deney/hazirla.py): erisilebilirlik ile temiz ekran goruntusu
         if (getPackageName().endsWith(".deney")) {
-            label(root, "Deney: temiz ekran görüntüsü (Android 14 ve üstü)", 18, true);
+            section(root, "Deney: temiz ekran görüntüsü (Android 14 ve üstü)");
             TextView probeInfo = label(root, "Erişilebilirlik servisi, simgelerimizi görmeden uygulamanın kendi "
                     + "penceresinin görüntüsünü alabiliyor mu diye dener. Sol üstte küçük bir önizleme çıkar "
                     + "(dokunursan kapanır), 3 dakika sonra kendi durur. Önizlemede simge yoksa yöntem işe yarıyor "
@@ -844,7 +1000,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        label(root, t("Simge listesi", "List of labels"), 18, true);
+        section(root, t("Simge listesi", "List of labels"));
         new Info(root, t("Siyah ve Gri sadece Karmaşık modunda.", "Black and Gray only in Complex mode."),
                 t("Renkler ailelere göre gruplu, her ailede açıktan koyuya sıralı. "
                                 + "Satırda renk adı, 3 harfli kod ve sayı yazar. "
@@ -857,12 +1013,117 @@ public class MainActivity extends Activity {
         legend = new LegendView(this);
         root.addView(legend);
 
+        cardify(root);
         setContentView(sv);
         fitSystemBars(sv);
+        if (!prefs.getBoolean("rehber", false)) Rehber.show(this, prefs); // ilk acilis tanitimi
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        }
+    }
+
+    /**
+     * Oyuna gore gorunus (yalniz erisilebilirlik): son kullanilan uygulamaya ozel stil, boyut ve saydamlik
+     * ("stil@paket", "boyut@paket", "saydam@paket"). "Genel ayar" secilince bu anahtarlar silinir.
+     */
+    private void buildPerAppLook(LinearLayout parent, final String pkg) {
+        label(parent, t("Görünüş", "Look"), 16, true);
+        final LinearLayout own = new LinearLayout(this);
+        own.setOrientation(LinearLayout.VERTICAL);
+        RadioGroup g = new RadioGroup(this);
+        String[] o = {t("Genel ayar (Etiket görünüşü kartı)", "General setting (Label look card)"),
+                t("Bu uygulamaya özel", "Only for this app")};
+        boolean has = prefs.contains("stil@" + pkg);
+        for (int i = 0; i < o.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setText(o[i]);
+            rb.setTextColor(0xFFFFFFFF);
+            rb.setId(760 + i);
+            g.addView(rb);
+            if ((i == 1) == has) rb.setChecked(true);
+        }
+        g.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup gr, int id) {
+                if (id == 760) {
+                    prefs.edit().remove("stil@" + pkg).remove("boyut@" + pkg).remove("saydam@" + pkg).apply();
+                    own.setVisibility(View.GONE);
+                } else {
+                    SharedPreferences.Editor e = prefs.edit();
+                    if (!prefs.contains("stil@" + pkg)) e.putInt("stil@" + pkg, prefs.getInt("stil", SymbolPainter.STYLE_CODE));
+                    if (!prefs.contains("boyut@" + pkg)) e.putInt("boyut@" + pkg, prefs.getInt("boyut", 100));
+                    if (!prefs.contains("saydam@" + pkg)) e.putInt("saydam@" + pkg, prefs.getInt("saydam", 100));
+                    e.apply();
+                    recreate(); // ozel ayarlar guncel degerleriyle gorunsun
+                }
+            }
+        });
+        parent.addView(g);
+        if (has) {
+            RadioGroup st = new RadioGroup(this);
+            String[] names = {t("3 harf", "3 letters"), t("Sayılar", "Numbers"), t("Desen", "Pattern")};
+            final int[] vals = {SymbolPainter.STYLE_CODE, SymbolPainter.STYLE_NUMBER, SymbolPainter.STYLE_PATTERN};
+            int cur = SymbolPainter.normalizeStyle(prefs.getInt("stil@" + pkg, SymbolPainter.STYLE_CODE));
+            for (int i = 0; i < names.length; i++) {
+                RadioButton rb = new RadioButton(this);
+                rb.setText(names[i]);
+                rb.setTextColor(0xFFFFFFFF);
+                rb.setId(780 + vals[i]);
+                st.addView(rb);
+                if (vals[i] == cur) rb.setChecked(true);
+            }
+            st.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(RadioGroup gr, int id) {
+                    prefs.edit().putInt("stil@" + pkg, id - 780).apply();
+                }
+            });
+            own.addView(st);
+            slider(own, t("Simge boyutu", "Label size"), "boyut@" + pkg, Detector.SIZE_MIN, Detector.SIZE_MAX, 100, null);
+            slider(own, t("Saydamlık (görünürlük)", "Opacity"), "saydam@" + pkg, 30, 100, 100, null);
+        }
+        own.setVisibility(has ? View.VISIBLE : View.GONE);
+        parent.addView(own);
+        new Info(parent, t("Her oyunda farklı stil ve boyut.", "A different style and size in each game."),
+                t("\"Bu uygulamaya özel\" seçilirse bu uygulamada aşağıdaki stil, boyut ve saydamlık kullanılır; diğer "
+                                + "uygulamalarda genel ayar geçerli kalır. Örneğin bulmaca oyununda büyük 3 harf, galeride desen.",
+                        "With \"Only for this app\", the style, size and opacity below are used in this app; other apps keep "
+                                + "the general setting. For example big 3 letters in a puzzle game, pattern in the gallery."));
+    }
+
+    /** Etiket alani cizgilerinin listesi: her renk ailesi ve kendi cizgi turu (2 sutun x 5 satir). */
+    static final class LineLegend extends View {
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint lp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        private final float d;
+
+        LineLegend(Context c) {
+            super(c);
+            d = c.getResources().getDisplayMetrics().density;
+        }
+
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            setMeasuredDimension(View.MeasureSpec.getSize(wSpec), Math.round(5 * 40 * d + 6 * d));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float colW = getWidth() / 2f, rowH = 40 * d;
+            for (int f = 0; f < ColorGroups.TITLES.length; f++) {
+                float x = (f / 5) * colW, y = (f % 5) * rowH;
+                tp.setColor(0xFFFFFFFF);
+                tp.setTextSize(13.5f * d);
+                tp.setFakeBoldText(true);
+                c.drawText(ColorGroups.family(f), x, y + 15 * d, tp);
+                path.reset();
+                path.moveTo(x + 2 * d, y + 29 * d);
+                path.lineTo(x + colW - 14 * d, y + 29 * d);
+                RenkCizgisi.drawFamily(c, path, f, d, lp);
+            }
         }
     }
 
@@ -1055,6 +1316,12 @@ public class MainActivity extends Activity {
                     String head = ColorGroups.title(row);
                     if (st == SymbolPainter.STYLE_PATTERN) head += "  ·  " + Desen.name(-1 - row);
                     c.drawText(head, rowH * 0.3f, y + headH / 2f + rowH * 0.1f, textPaint);
+                    if (pr.getBoolean("alan", true)) { // ailenin alan cizgisi (sagda kisa ornek)
+                        circ.reset();
+                        circ.moveTo(getWidth() - rowH * 1.6f, y + headH / 2f);
+                        circ.lineTo(getWidth() - rowH * 0.25f, y + headH / 2f);
+                        RenkCizgisi.drawFamily(c, circ, -1 - row, getResources().getDisplayMetrics().density, shapePaint);
+                    }
                     textPaint.setFakeBoldText(false);
                     y += headH;
                     continue;

@@ -20,6 +20,7 @@ final class OverlayView extends View {
     private volatile boolean plate = false; // sari plakali cizim (ayarlarda "Simge zemini")
     // Etiket alani (yalniz erisilebilirlik + temiz kare): etiketin olctugu alanin yumusak sinir cizgileri (yakalama koordinati)
     private volatile java.util.List<float[]> areas = null;
+    private volatile int[] areaCls = null; // her cizginin renk sinifi (cizgi turu); null: duz
     // Desen gosterimi (yalniz erisilebilirlik + temiz kare): her alanin halkalari (dis + delikler) ve renk sinifi
     private volatile java.util.List<java.util.List<float[]>> patRegs = null;
     private volatile int[] patCls = null;
@@ -55,7 +56,13 @@ final class OverlayView extends View {
     /** Olcum gorunumunu ac / kapat; rgb = her ogenin cevresinden olculen renk (items ile ayni sira), update'ten ONCE cagrilir. */
     /** Etiket alani cizgilerini ayarla (null: cizme) ve yeniden ciz. */
     void setAreas(java.util.List<float[]> a) {
+        setAreas(a, null);
+    }
+
+    /** Etiket alani cizgileri ve her cizginin renk sinifi (aileye ozgu cizgi turu, RenkCizgisi). */
+    void setAreas(java.util.List<float[]> a, int[] cls) {
         if (a == null && areas == null) return;
+        areaCls = cls;
         areas = a;
         postInvalidate();
     }
@@ -118,25 +125,19 @@ final class OverlayView extends View {
             }
         }
         java.util.List<float[]> ar = areas;
+        int[] ac = areaCls;
         if (ar != null && !ar.isEmpty()) {
-            // once siyah kalin, ustune sari ince: her zeminde gorunsun; etiketlerin altinda kalir
+            // siyah kenarli sari, renk ailesine ozgu cizgi turu (RenkCizgisi); etiketlerin altinda kalir
             float d = getResources().getDisplayMetrics().density;
-            areaPath.reset();
-            for (float[] l : ar) {
+            for (int i = 0; i < ar.size(); i++) {
+                float[] l = ar.get(i);
                 if (l.length < 6) continue;
+                areaPath.reset();
                 areaPath.moveTo(l[0] * sx - ox, l[1] * sy - oy);
                 for (int k = 2; k < l.length; k += 2) areaPath.lineTo(l[k] * sx - ox, l[k + 1] * sy - oy);
                 areaPath.close();
+                RenkCizgisi.draw(canvas, areaPath, ac != null && i < ac.length ? ac[i] : 0, d, paint);
             }
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setColor(0xFF000000);
-            paint.setStrokeWidth(3.5f * d);
-            canvas.drawPath(areaPath, paint);
-            paint.setColor(0xFFFFE600);
-            paint.setStrokeWidth(1.6f * d);
-            canvas.drawPath(areaPath, paint);
             paint.setStyle(Paint.Style.FILL);
         }
         for (Detector.Item it : list) {

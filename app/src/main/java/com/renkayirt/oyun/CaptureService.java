@@ -115,6 +115,8 @@ public class CaptureService extends Service implements NisanView.Host {
     private volatile List<Detector.Item> lastItems = Collections.emptyList();
     private int lastStyle = -1;
     private float lastSf = -1f;
+    private int lastAlpha = -1;
+    private float lastEdge = -1f;
     private long lastProc;
     private boolean destroyed;
     private boolean erisim;          // kare kaynagi erisilebilirlik (MediaProjection yok)
@@ -385,6 +387,19 @@ public class CaptureService extends Service implements NisanView.Host {
         clock = new ChangeClock(capW, capH);
         stabilizer.reset();
         stabilizer.setProbe(clock);
+    }
+
+    /** Oyuna gore gorunus: erisilebilirlikte on plandaki uygulamaya ozel ayar ("stil@paket", "boyut@paket") varsa o. */
+    private int appInt(String key, int def) {
+        String pk = erisim ? curPkg : null;
+        if (pk != null && prefs.contains(key + "@" + pk)) return prefs.getInt(key + "@" + pk, def);
+        return prefs.getInt(key, def);
+    }
+
+    private static int[] toArray(java.util.List<Integer> l) {
+        int[] a = new int[l.size()];
+        for (int i = 0; i < a.length; i++) a[i] = l.get(i);
+        return a;
     }
 
     /** Bu uygulama icin mod: 0 Basit, 1 Karmasik. Erisilebilirlikte uygulamaya ozel ayar ("mod@paket") varsa o. */
@@ -1526,7 +1541,8 @@ public class CaptureService extends Service implements NisanView.Host {
             }
             statDetNs += System.nanoTime() - td0;
             // Desen (stil 4) yalniz temiz karede: taramalar desenleri gormez. Baska durumda 3 harf.
-            int styleNow = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
+            SymbolPainter.load(prefs, erisim ? curPkg : null);
+            int styleNow = SymbolPainter.normalizeStyle(appInt("stil", SymbolPainter.STYLE_CODE));
             boolean pattern = styleNow == SymbolPainter.STYLE_PATTERN && erisim && erisimClean;
             // Etiket alani: yalniz temiz karede (erisilebilirlik, Android 14+): cizgiler goruntuye girmez, olcumu bozmaz.
             // Ekran yakalamada (MediaProjection) cizgiler yakalanip algilamaya karisirdi: orada cizilmez (yerine Snapshot).
@@ -1547,8 +1563,14 @@ public class CaptureService extends Service implements NisanView.Host {
                     ovA.setPatterns(regs, ca);
                     if (alanOn) {
                         java.util.List<float[]> flat = new java.util.ArrayList<float[]>();
-                        for (java.util.List<float[]> r : regs) flat.addAll(r);
-                        ovA.setAreas(flat);
+                        java.util.List<Integer> fc = new java.util.ArrayList<Integer>();
+                        for (int i = 0; i < regs.size(); i++) {
+                            for (float[] l : regs.get(i)) {
+                                flat.add(l);
+                                fc.add(pcls.get(i));
+                            }
+                        }
+                        ovA.setAreas(flat, toArray(fc));
                     } else {
                         ovA.setAreas(null);
                     }
@@ -1556,25 +1578,20 @@ public class CaptureService extends Service implements NisanView.Host {
                     ovA.setPatterns(null, null);
                     if (alanOn) {
                         java.util.List<float[]> loops = null;
+                        java.util.List<Integer> lc = new java.util.ArrayList<Integer>();
                         try {
                             if (photo) {
                                 int[] geo = new int[4];
                                 int[] lab = photoDetector.regionMap(geo);
-                                int[] regs = new int[items.size()];
-                                int n = 0;
-                                for (Detector.Item it : items) {
-                                    int ci = (int) (it.x / geo[3]), cj = (int) ((it.y - geo[2]) / geo[3]);
-                                    if (ci >= 0 && cj >= 0 && ci < geo[0] && cj < geo[1]) regs[n++] = lab[cj * geo[0] + ci];
-                                }
-                                loops = AlanCizgisi.contours(lab, geo[0], geo[1], geo[2], geo[3], java.util.Arrays.copyOf(regs, n), 2);
+                                loops = AlanCizgisi.regionAreas(lab, geo, items, lc);
                             } else {
-                                loops = new java.util.ArrayList<float[]>();
-                                for (Detector.Item it : items) loops.add(AlanCizgisi.roundedBox(it.x, it.y, it.w, it.h));
+                                // Basit: nesnenin gercek sekli (temiz karede etiketlerimiz goruntude yok)
+                                loops = AlanCizgisi.shapes(pixels, capW, capH, items, lc);
                             }
                         } catch (Throwable t) {
                             loops = null;
                         }
-                        ovA.setAreas(loops);
+                        ovA.setAreas(loops, loops == null ? null : toArray(lc));
                     } else {
                         ovA.setAreas(null);
                     }
@@ -1592,7 +1609,7 @@ public class CaptureService extends Service implements NisanView.Host {
             }
             int style = styleNow == SymbolPainter.STYLE_PATTERN && !pattern ? SymbolPainter.STYLE_CODE : styleNow;
             boolean plate = prefs.getInt("zemin", 0) == 1;
-            float sf = Detector.clampSize(prefs.getInt("boyut", 100)) / 100f;
+            float sf = Detector.clampSize(appInt("boyut", 100)) / 100f;
             float[] nd = new float[items.size() * Detector.DISC];
             for (int i = 0; i < items.size(); i++) {
                 Detector.Item it = items.get(i);
@@ -1607,7 +1624,8 @@ public class CaptureService extends Service implements NisanView.Host {
             discsB = discsA;
             discsA = nd;
             boolean measureOn = false;
-            boolean lookChanged = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate || measureOn != lastMeasure;
+            boolean lookChanged = style != lastStyle || sf != lastSf || bdg != lastBadge || plate != lastPlate || measureOn != lastMeasure
+                    || SymbolPainter.alpha != lastAlpha || SymbolPainter.edgeK != lastEdge;
             boolean changed = lookChanged || !sameItems(items, lastItems);
             if (symbolsOn && changed) {
                 overlay.setMeasure(false, null); // canli olcum cizimi kaldirildi (kendi cizimini olcuyordu); yerine Snapshot
@@ -1629,6 +1647,8 @@ public class CaptureService extends Service implements NisanView.Host {
             lastMeasure = measureOn;
             lastStyle = style;
             lastSf = sf;
+            lastAlpha = SymbolPainter.alpha;
+            lastEdge = SymbolPainter.edgeK;
             lastItems = items;
             if (recGrab) {
                 rec.scanInfo("nf=" + nflag + " S=" + (sceneChanged ? 1 : 0) + " q=" + quietScans + " pt=" + pendTries

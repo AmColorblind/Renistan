@@ -17,6 +17,9 @@ public class Canvas {
         g.draw(s);
     }
     public void drawPath(Path path, Paint p) { paintShape(path.p, p); }
+    /** Cevrimdisi: saydam katman yok (etiketler testte opak cizilir). */
+    public int saveLayerAlpha(RectF r, int alpha) { return 1; }
+    public void restoreToCount(int n) { }
     public void drawCircle(float cx, float cy, float r, Paint p) { paintShape(new Ellipse2D.Float(cx - r, cy - r, 2 * r, 2 * r), p); }
     public void drawRoundRect(RectF r, float rx, float ry, Paint p) { paintShape(new RoundRectangle2D.Float(r.left, r.top, r.width(), r.height(), 2 * rx, 2 * ry), p); }
     public void drawRoundRect(float l, float t, float r, float b, float rx, float ry, Paint p) { paintShape(new RoundRectangle2D.Float(l, t, r - l, b - t, 2 * rx, 2 * ry), p); }

@@ -76,6 +76,19 @@ final class SymbolPainter {
 
     private SymbolPainter() { }
 
+    /** Etiket saydamligi (0..255; ayar "saydam" %30..%100) ve harf kenari kalinlik carpani (ayar "kenar" %40..%180). */
+    static volatile int alpha = 255;
+    static volatile float edgeK = 1f;
+    private static final RectF LAYER = new RectF();
+
+    /** Saydamlik ve kenar ayarini okur (ucuz). pkg != null: o uygulamaya ozel ayar varsa o ("saydam@paket"). */
+    static void load(android.content.SharedPreferences p, String pkg) {
+        if (p == null) return;
+        int a = pkg != null && p.contains("saydam@" + pkg) ? p.getInt("saydam@" + pkg, 100) : p.getInt("saydam", 100);
+        alpha = Math.round(255 * Math.max(30, Math.min(100, a)) / 100f);
+        edgeK = Math.max(40, Math.min(180, p.getInt("kenar", 100))) / 100f;
+    }
+
     /**
      * plate = false: acik yazi, siyah kenarlik (cerceve).
      * plate = true: yazi sari bir plakanin (daire ya da hap) uzerine siyah cizilir; ne renk olursa olsun okunur.
@@ -86,7 +99,15 @@ final class SymbolPainter {
         sFill = plate ? PLATE_FG : FILL;
         sEdge = plate ? 0 : EDGE;
         boolean number = style == STYLE_NUMBER || cls < 1 || cls >= CODES.length;
+        int a = alpha;
+        int save = -1;
+        if (a < 255) {
+            // saydam etiket: kenar ve yazi tek katmanda birlesip birlikte saydamlasir (ust uste binen yer koyulasmasin)
+            LAYER.set(cx - 2.2f * r, cy - 1.6f * r, cx + 2.2f * r, cy + 1.6f * r);
+            save = c.saveLayerAlpha(LAYER, a);
+        }
         text(c, number ? String.valueOf(cls) : code(cls), cx, cy, r, r * 0.2f, p, plate);
+        if (save >= 0) c.restoreToCount(save);
     }
 
     private static void plateCircle(Canvas c, float cx, float cy, float rad, Paint p) {
@@ -122,12 +143,12 @@ final class SymbolPainter {
             float wd = p.measureText(s);
             float size = wd > 0f ? Math.min(r * 1.45f, 2f * r * r / wd) : r;
             p.setTextSize(size);
-            edge = size * 0.21f;
+            edge = size * 0.21f * edgeK;
             if (plate) platePill(c, cx, cy, p.measureText(s) / 2f + r * 0.2f, size * 0.62f, p);
         } else {
             float size = plate ? r * (s.length() > 1 ? 1.25f : 1.5f) : r * (s.length() > 1 ? 1.45f : 1.9f);
             p.setTextSize(size);
-            edge = h * 2.2f;
+            edge = h * 2.2f * edgeK;
             if (plate) plateCircle(c, cx, cy, r * 1.1f, p);
         }
         float y = cy - (p.descent() + p.ascent()) / 2f;

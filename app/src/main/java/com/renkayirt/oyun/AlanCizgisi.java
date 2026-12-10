@@ -159,4 +159,215 @@ final class AlanCizgisi {
         }
         return o;
     }
+
+    /**
+     * Basit mod: her etiketin nesnesinin GERCEK sekli (yuvarlak kutu degil; Hasan 10 Aralik: "kare yuvarlak gibi keskin
+     * kenar olmayacak"). Etiket kutusunun 3 kati pencerede 2x2 piksellik kareler. Ortadaki kareden baslayip komsu kareye
+     * gecilir: komsu kare etiketle AYNI AILEDEN renkse ve iki karenin ortalama rengi birbirine yakinsa (yumusak golge
+     * gecer, iki ayri karo arasindaki keskin sinir gecmez). Icteki bosluklar (parlama, yazi) doldurulur, yumusatilir.
+     * Ayni nesneye dusen ikinci etiketin cizgisi tekrar cizilmez. Nesne bulunamazsa yuvarlak kutu.
+     * clsOut: her cizginin renk sinifi (cizgi turu icin).
+     */
+    static List<float[]> shapes(int[] px, int w, int h, List<Detector.Item> items, List<Integer> clsOut) {
+        final int C = 2;
+        List<float[]> out = new ArrayList<float[]>();
+        if (px == null || items == null) return out;
+        List<float[]> boxes = new ArrayList<float[]>();
+        for (Detector.Item it : items) {
+            float[] loop = shapeOf(px, w, h, it, C);
+            if (loop == null) loop = roundedBox(it.x, it.y, it.w, it.h);
+            float[] bb = bbox(loop);
+            boolean dup = false;
+            for (float[] o : boxes) {
+                if (overlap(o, bb) > 0.8f) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) continue;
+            boxes.add(bb);
+            out.add(loop);
+            if (clsOut != null) clsOut.add(it.cls);
+        }
+        return out;
+    }
+
+    private static float[] bbox(float[] l) {
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (int k = 0; k < l.length; k += 2) {
+            x0 = Math.min(x0, l[k]);
+            x1 = Math.max(x1, l[k]);
+            y0 = Math.min(y0, l[k + 1]);
+            y1 = Math.max(y1, l[k + 1]);
+        }
+        return new float[]{x0, y0, x1, y1};
+    }
+
+    /** Kesisim / kucuk kutunun alani: kucuk kutu buyugun icindeyse 1. */
+    private static float overlap(float[] a, float[] b) {
+        float ix = Math.max(0f, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+        float iy = Math.max(0f, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+        float m = Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]));
+        return m <= 0f ? 0f : ix * iy / m;
+    }
+
+    private static final int STEP_MAX = 36; // komsu kare ortalama renk farki (R+G+B mutlak toplam) en fazla
+
+    private static float[] shapeOf(int[] px, int w, int h, Detector.Item it, int C) {
+        int fam = ColorGroups.familyOf(it.cls);
+        float hw = Math.max(it.w * 1.5f + 4f, 40f), hh = Math.max(it.h * 1.5f + 4f, 40f);
+        int x0 = Math.max(0, (int) (it.x - hw)), x1 = Math.min(w, (int) Math.ceil(it.x + hw));
+        int y0 = Math.max(0, (int) (it.y - hh)), y1 = Math.min(h, (int) Math.ceil(it.y + hh));
+        int gw = (x1 - x0) / C, gh = (y1 - y0) / C;
+        if (gw < 3 || gh < 3 || gw * gh > 40000) return null;
+        boolean[] ok = new boolean[gw * gh];
+        int[] mean = new int[gw * gh];
+        for (int j = 0; j < gh; j++) {
+            for (int i = 0; i < gw; i++) {
+                int n = 0, sr = 0, sg = 0, sb = 0;
+                for (int dy = 0; dy < C; dy++) {
+                    int o = (y0 + j * C + dy) * w + x0 + i * C;
+                    for (int dx = 0; dx < C; dx++) {
+                        int v = px[o + dx];
+                        sr += (v >> 16) & 255;
+                        sg += (v >> 8) & 255;
+                        sb += v & 255;
+                        int c = Detector.nameOf(v);
+                        if (c > 0 && (c == it.cls || (fam >= 0 && ColorGroups.familyOf(c) == fam))) n++;
+                    }
+                }
+                int k = C * C;
+                ok[j * gw + i] = n * 2 >= k;
+                mean[j * gw + i] = (sr / k) << 16 | (sg / k) << 8 | (sb / k);
+            }
+        }
+        // tohum: ortaya en yakin uygun kare (en fazla 4 kare uzakta)
+        int ci = Math.min(gw - 1, Math.max(0, (int) ((it.x - x0) / C))), cj = Math.min(gh - 1, Math.max(0, (int) ((it.y - y0) / C)));
+        int seed = -1;
+        for (int rr = 0; rr <= 4 && seed < 0; rr++) {
+            for (int dj = -rr; dj <= rr && seed < 0; dj++) {
+                for (int di = -rr; di <= rr; di++) {
+                    int i = ci + di, j = cj + dj;
+                    if (i < 0 || j < 0 || i >= gw || j >= gh || !ok[j * gw + i]) continue;
+                    seed = j * gw + i;
+                    break;
+                }
+            }
+        }
+        if (seed < 0) return null;
+        int[] lab = new int[gw * gh];
+        java.util.Arrays.fill(lab, -1);
+        int[] q = new int[gw * gh];
+        int qh = 0, qt = 0;
+        lab[seed] = 0;
+        q[qt++] = seed;
+        int inside = 0;
+        while (qh < qt) {
+            int v = q[qh++];
+            inside++;
+            int i = v % gw, j = v / gw;
+            int mv = mean[v];
+            for (int k = 0; k < 4; k++) {
+                int ni = i + (k == 0 ? 1 : k == 1 ? -1 : 0), nj = j + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                if (ni < 0 || nj < 0 || ni >= gw || nj >= gh) continue;
+                int u = nj * gw + ni;
+                if (lab[u] != -1 || !ok[u]) continue;
+                int mu = mean[u];
+                int dd = Math.abs(((mu >> 16) & 255) - ((mv >> 16) & 255)) + Math.abs(((mu >> 8) & 255) - ((mv >> 8) & 255))
+                        + Math.abs((mu & 255) - (mv & 255));
+                if (dd > STEP_MAX) continue; // keskin renk siniri: baska nesne
+                lab[u] = 0;
+                q[qt++] = u;
+            }
+        }
+        if (inside * 5 < (int) (it.w * it.h / (C * C))) return null; // nesnenin %20'sinden az: guvenilmez
+        // kapama (2 kare genislet, 2 kare daralt): kenara degen parlama centikleri kapanir
+        close(lab, gw, gh, 2);
+        // delik doldurma: kenardan disariya ulasan bos kareler "dis" (-2); kalan her sey ic
+        qh = 0;
+        qt = 0;
+        for (int j = 0; j < gh; j++) {
+            for (int i = 0; i < gw; i++) {
+                if (i != 0 && j != 0 && i != gw - 1 && j != gh - 1) continue;
+                int v = j * gw + i;
+                if (lab[v] == -1) {
+                    lab[v] = -2;
+                    q[qt++] = v;
+                }
+            }
+        }
+        while (qh < qt) {
+            int v = q[qh++];
+            int i = v % gw, j = v / gw;
+            for (int k = 0; k < 4; k++) {
+                int ni = i + (k == 0 ? 1 : k == 1 ? -1 : 0), nj = j + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                if (ni < 0 || nj < 0 || ni >= gw || nj >= gh) continue;
+                int u = nj * gw + ni;
+                if (lab[u] != -1) continue;
+                lab[u] = -2;
+                q[qt++] = u;
+            }
+        }
+        for (int v = 0; v < lab.length; v++) lab[v] = lab[v] == -2 ? -1 : 0;
+        List<float[]> ls = contours(lab, gw, gh, 0, C, new int[]{0}, 2);
+        float[] best = null;
+        float bestSpan = -1f;
+        for (float[] l : ls) {
+            float[] bb = bbox(l);
+            if (bb[2] - bb[0] > bestSpan) {
+                bestSpan = bb[2] - bb[0];
+                best = l;
+            }
+        }
+        if (best == null) return null;
+        for (int k = 0; k < best.length; k += 2) {
+            best[k] += x0;
+            best[k + 1] += y0;
+        }
+        return best;
+    }
+
+    /** Ikili kapama: ic (0) kareleri r kez genislet, sonra r kez daralt (4 komsu). -1 dis. */
+    private static void close(int[] lab, int gw, int gh, int r) {
+        int n = gw * gh;
+        boolean[] a = new boolean[n], b = new boolean[n];
+        for (int v = 0; v < n; v++) a[v] = lab[v] == 0;
+        for (int it = 0; it < 2 * r; it++) {
+            boolean grow = it < r;
+            for (int j = 0; j < gh; j++) {
+                for (int i = 0; i < gw; i++) {
+                    int v = j * gw + i;
+                    boolean x = a[v];
+                    boolean l = i > 0 ? a[v - 1] : !grow, rr = i < gw - 1 ? a[v + 1] : !grow;
+                    boolean u = j > 0 ? a[v - gw] : !grow, d = j < gh - 1 ? a[v + gw] : !grow;
+                    b[v] = grow ? (x || l || rr || u || d) : (x && l && rr && u && d);
+                }
+            }
+            boolean[] t = a;
+            a = b;
+            b = t;
+        }
+        for (int v = 0; v < n; v++) lab[v] = a[v] ? 0 : -1;
+    }
+
+    /**
+     * Karmasik mod (ve kamera / resim): her etiketin altindaki alanin sinirlari. lab/geo: PhotoDetector.regionMap.
+     * Ayni alana dusen ikinci etiket tekrar cizilmez. clsOut: her cizginin renk sinifi (etiketin sinifi).
+     */
+    static List<float[]> regionAreas(int[] lab, int[] geo, List<Detector.Item> items, List<Integer> clsOut) {
+        List<float[]> out = new ArrayList<float[]>();
+        if (lab == null || items == null) return out;
+        java.util.HashSet<Integer> done = new java.util.HashSet<Integer>();
+        for (Detector.Item it : items) {
+            int ci = (int) (it.x / geo[3]), cj = (int) ((it.y - geo[2]) / geo[3]);
+            if (ci < 0 || cj < 0 || ci >= geo[0] || cj >= geo[1]) continue;
+            int r = lab[cj * geo[0] + ci];
+            if (r < 0 || !done.add(r)) continue;
+            for (float[] l : contours(lab, geo[0], geo[1], geo[2], geo[3], new int[]{r}, 2)) {
+                out.add(l);
+                if (clsOut != null) clsOut.add(it.cls);
+            }
+        }
+        return out;
+    }
 }
