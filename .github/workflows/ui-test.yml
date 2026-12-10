@@ -73,6 +73,8 @@ jobs:
           arch: x86_64
           profile: pixel
           disable-animations: true
+          # varsayilan secenekler + arka kamera 'emulated' (Kamera modu denemesi U14 icin; varsayilanda kamera yok)
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
           script: python3 tools/ui-test/ui_check.py
         env:
           BOYUT: '720x1560'

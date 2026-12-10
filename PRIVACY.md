@@ -1,6 +1,6 @@
 # Gizlilik politikası — RenkAyırt / Privacy policy — RenkAyırt
 
-Son güncelleme / Last updated: 7 Aralık 2026 / 7 December 2026
+Son güncelleme / Last updated: 10 Aralık 2026 / 10 December 2026
 
 ## Türkçe
 
@@ -8,6 +8,7 @@ RenkAyırt, renk körlüğü olan kişilerin ekrandaki renkleri ayırt etmesine 
 
 - **Toplanan veri: yok.** Uygulama hiçbir kişisel veri toplamaz, saklamaz, paylaşmaz ya da satmaz.
 - **Ekran görüntüsü:** Renk etiketlerini koymak için ekranın görüntüsü (erişilebilirlik servisi ya da sizin onayınızla ekran yakalama) yalnızca telefonunuzun belleğinde, o anda işlenir ve hemen atılır. Hiçbir yere gönderilmez.
+- **Kamera (Kamera modu, isteğe bağlı):** Kamera modunu açarsanız kamera görüntüsü renk etiketleri için yalnızca telefonunuzun belleğinde, o anda işlenir; kaydedilmez, hiçbir yere gönderilmez. Kamera izni yalnızca bu mod için istenir.
 - **İnternet:** Uygulamanın internet izni yoktur; ağ üzerinden hiçbir veri gönderemez.
 - **Test kaydı (isteğe bağlı):** Ayarlardaki "Test kaydı" kutusunu siz açarsanız, hata ayıklama için birkaç ekran karesi ve ölçüm yazısı telefonunuzda uygulamanın kendi klasöründe saklanır. "Kaydı zip yap" düğmesine basarsanız İndirilenler klasörüne bir zip dosyası yazılır. Bu dosyaları yalnızca siz görebilir ve isterseniz paylaşabilirsiniz. Uygulamayı silince uygulama klasöründekiler de silinir.
 - **Ölçüm görüntüsü:** "İndirilenler'e kaydet" düğmesine basarsanız bir PNG resmi İndirilenler klasörüne yazılır.
@@ -23,6 +24,7 @@ RenkAyırt is a free, open-source (GPL-3.0) app that helps colour blind people t
 
 - **Data collected: none.** The app does not collect, store, share or sell any personal data.
 - **Screen image:** To place colour labels, the screen image (through the accessibility service, or screen capture with your consent) is processed only in your phone's memory, at that moment, and discarded right away. It is never sent anywhere.
+- **Camera (Camera mode, optional):** If you open Camera mode, the camera image is processed only in your phone's memory, at that moment, to place colour labels; it is not saved or sent anywhere. The camera permission is asked only for this mode.
 - **Internet:** The app has no internet permission; it cannot send any data over the network.
 - **Test recording (optional):** If you turn on "Test kaydı" (test recording) in the settings, a few screen frames and measurement texts are stored on your phone in the app's own folder for debugging. If you press "Kaydı zip yap", a zip file is written to your Downloads folder. Only you can see these files and share them if you wish. Uninstalling the app deletes the app folder.
 - **Measurement view:** If you press "İndirilenler'e kaydet", a PNG image is written to your Downloads folder.

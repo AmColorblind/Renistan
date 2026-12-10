@@ -10,6 +10,7 @@ Bu dosya ekrana gercekten dokunur:
   U4  Giris yazisi: "daha fazla" -> acilir ("daha az"), tekrar dokun -> kapanir
   U5  "Basit"e don -> menuler yine gizli, mod = 0
   U6  Servisi Karmasik + Asiri ile baslat: cokme / ANR yok, tarama hizi (olcum yazisi) okunur, simge gelir mi
+  U12 Otomatik mod, U13 Karistirdigim renkler, U14 Kamera modu (yeni_ozellik_denemesi)
 Sonda "UI-KONTROL: GECTI" ya da "UI-KONTROL: KALDI" yazar; KALDI ise cikis kodu 1.
 
 Yerel deneme (adb olmadan, yalniz ayristirma kodu):  python3 ui_check.py --selftest
@@ -450,6 +451,134 @@ def yatay_nisan_denemesi(w, h):
     time.sleep(4)
 
 
+def _ozet_oto(kd):
+    """Test kaydi log.txt'den son 'mod=' ve 'oto=' degerleri (Otomatik mod karari)."""
+    satir = [l for l in E.sh('cat %s/log.txt' % kd).splitlines() if ' mod=' in l]
+    mods = re.findall(r' mod=(\d)', '\n'.join(satir))
+    otos = re.findall(r' oto=(\d+)', '\n'.join(satir))
+    return mods, otos
+
+
+def yeni_ozellik_denemesi(w, h):
+    """U12 Otomatik mod (ayar + duz renkli sahnede Basit karari), U13 Karistirdigim renkler (Kirmizi-yesil hazir secimi),
+    U14 Kamera modu (ayar dugmesiyle acilir, kamera karesi islenir, Dondur / Devam, cokme yok)."""
+    import numpy as np
+    E.log('\n########## U12-U14: OTOMATIK MOD, KARISTIRDIGIM RENKLER, KAMERA ##########')
+    disp = E.display_info()
+    mask = E.hud_mask(disp)
+    E.adb('shell', 'am', 'force-stop', PKG)
+    time.sleep(1.5)
+    # --- U12: Otomatik
+    E.sh('am start -n %s/.MainActivity' % PKG)
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t == 'Otomatik')
+    check('U12 "Otomatik" secenegi', node is not None)
+    if node is not None:
+        tap_node(node)
+    p = prefs_now()
+    check('U12 ayar mod=2', p.get('mod') == '2', str(p))
+    seen = sweep(w, h)
+    check('U12 Otomatik seciliyken yogunluk menusu gorunur', 'Simge yoğunluğu' in seen)
+    E.adb('shell', 'am', 'force-stop', PKG)
+    time.sleep(1.5)
+    kd = '/sdcard/Android/data/%s/files/kayit' % PKG
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    base = E.grab()
+    E.adb('logcat', '-c')
+    ok = E.start_capture(disp)
+    check('U12 servis basladi (Otomatik)', ok)
+    if ok:
+        H.sahne_resim(ad)
+        time.sleep(20)
+        f = E.grab()
+        E.emit_image('u12_oto', f, scale=2)
+        nb = E.nblobs(E.cellmap(f, base, mask)) if (f is not None and base is not None and f.shape == base.shape) else None
+        mods, otos = _ozet_oto(kd)
+        E.log('  [bilgi] U12 blob=%s mod son 8: %s oto son 8: %s' % (nb, mods[-8:], otos[-8:]))
+        check('U12 Otomatik: simge geldi', nb is not None and nb >= 3, 'blob=%s' % nb)
+        check('U12 Otomatik: kayitta oto= olcumu var', len(otos) > 0, 'satir=%d' % len(otos))
+        check('U12 Otomatik: duz renkli sahnede Basit (mod=0)', bool(mods) and mods[-1] == '0', 'son=%s' % mods[-3:])
+        check('U12 servis calisiyor', E.service_up())
+        crash_free('U12')
+        # --- U13: Karistirdigim renkler (servis calisirken ayar degisir, etiketler azalir)
+        E.sh('am start -n %s/.MainActivity' % PKG)
+        time.sleep(3)
+        node = find_visible(w, h, lambda t: t.startswith('Renkleri seç ('))
+        check('U13 "Renkleri sec" dugmesi', node is not None)
+        if node is not None:
+            tap_node(node)
+            time.sleep(1.5)
+            rg = [n for n in app_nodes() if n['text'] == 'Kırmızı-yeşil']
+            check('U13 pencerede "Kirmizi-yesil" dugmesi', bool(rg))
+            if rg:
+                tap_node(rg[0])
+                time.sleep(2)
+            p = prefs_now()
+            beklenen = sum(1 << c for c in (3, 4, 5, 10, 11, 12, 15, 19, 22, 24))
+            check('U13 ayar karisik_on=true ve kirmizi-yesil secimi', p.get('karisik_on') == 'true'
+                  and p.get('karisik') == str(beklenen), 'karisik_on=%s karisik=%s' % (p.get('karisik_on'), p.get('karisik')))
+        H.sahne_resim(ad)
+        time.sleep(15)
+        f2 = E.grab()
+        E.emit_image('u13_karisik', f2, scale=2)
+        nb2 = E.nblobs(E.cellmap(f2, base, mask)) if (f2 is not None and base is not None and f2.shape == base.shape) else None
+        E.log('  [bilgi] U13 etiket (blob): tum renkler=%s, yalniz kirmizi-yesil=%s' % (nb, nb2))
+        check('U13 secimle etiket sayisi azaldi', nb is not None and nb2 is not None and nb2 < nb, '%s -> %s' % (nb, nb2))
+        check('U13 servis calisiyor', E.service_up())
+        crash_free('U13')
+        # geri al: kutuyu kapat (sonraki denemeler tum renkleri bekler)
+        E.sh('am start -n %s/.MainActivity' % PKG)
+        time.sleep(3)
+        node = find_visible(w, h, lambda t: t.startswith('Yalnız seçtiğim renkleri göster'))
+        if node is not None:
+            tap_node(node)
+        check('U13 kutu kapatildi', prefs_now().get('karisik_on') == 'false')
+    # --- U14: Kamera (servis calisirken: ekran etiketleri kameranin ustune konmamali)
+    E.sh('pm grant %s android.permission.CAMERA' % PKG)
+    E.sh('am start -n %s/.MainActivity' % PKG)
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t.startswith('Kamera modu: etraftaki renkleri etiketle'))
+    check('U14 kamera dugmesi', node is not None)
+    if node is None:
+        return
+    E.adb('logcat', '-c')
+    tap_node(node)
+    time.sleep(10)
+    top = E.sh('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"')
+    check('U14 kamera ekrani acildi', 'KameraActivity' in top, top.strip()[:200])
+    ns = app_nodes()
+    yazi = [n['text'] for n in ns if n['text'].startswith(('Noktadaki renk', 'Kamera'))]
+    E.log('  [bilgi] U14 ekrandaki yazi: %s' % yazi)
+    f = E.grab()
+    E.emit_image('u14_kamera', f, scale=2)
+    check('U14 kamera karesi islendi (nokta rengi yazisi)', any(t.startswith('Noktadaki renk') for t in yazi), str(yazi))
+    E.tap(int(disp[0] * 0.3), int(disp[1] * 0.3))
+    time.sleep(2)
+    d = [n for n in app_nodes() if n['text'] == 'Dondur']
+    check('U14 Dondur dugmesi', bool(d))
+    if d:
+        tap_node(d[0])
+        time.sleep(1.5)
+        check('U14 donunca dugme "Devam" oldu', any(n['text'] == 'Devam' for n in app_nodes()))
+        E.tap(int(disp[0] * 0.6), int(disp[1] * 0.25))
+        time.sleep(2)
+        dv = [n for n in app_nodes() if n['text'] == 'Devam']
+        if dv:
+            tap_node(dv[0])
+            time.sleep(2)
+    check('U14 uygulama calisiyor', alive())
+    crash_free('U14')
+    E.sh('input keyevent 4')
+    time.sleep(3)
+    check('U14 geri tusu kamerayi kapatti, servis calisiyor', E.service_up())
+    E.adb('shell', 'am', 'force-stop', PKG)
+    # ayar geri: Basit (sonraki denemeler Basit bekleyebilir)
+    E.sh("run-as %s sed -i 's/<int name=\"mod\" value=\"2\" \\/>/<int name=\"mod\" value=\"0\" \\/>/' shared_prefs/ayar.xml" % PKG)
+    E.log('  [bilgi] ayar mod: %s' % prefs_now().get('mod'))
+
+
 APK_DENEY = os.environ.get('APK_DENEY', '/tmp/apks/deney.apk')
 DPKG = 'com.renkayirt.oyun.deney'
 
@@ -663,7 +792,8 @@ def main():
     E.sh('appops set %s SYSTEM_ALERT_WINDOW allow' % PKG)
     E.sh('appops set %s PROJECT_MEDIA allow' % PKG)
     E.adb('logcat', '-c')
-    for adim in (ui_denemesi, servis_denemesi, yatay_nisan_denemesi, deney_denemesi, play_denemesi):
+    for adim in (ui_denemesi, servis_denemesi, yatay_nisan_denemesi, yeni_ozellik_denemesi, deney_denemesi,
+                 play_denemesi):
         try:
             adim(w, h)
         except Exception:  # noqa

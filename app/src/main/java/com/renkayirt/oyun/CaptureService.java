@@ -53,6 +53,9 @@ public class CaptureService extends Service implements NisanView.Host {
     static final String ACTION_NISAN = "com.renkayirt.oyun.NISAN";
     /** Servis calisiyor mu (ayar ekrani nisangah dugmesi icin). */
     static volatile boolean running;
+    /** Kamera modu ekrani acik: ekran etiketleri kamera goruntusunun ustune ikinci kez konmaz (KameraActivity). */
+    static volatile boolean kameraAcik;
+    private boolean kameraTemiz;
     /** Erisilebilirlik pencere goruntusu saniyede en fazla ~3 (Android 12+ sinir): iki istek arasi en az bu kadar. */
     private static final long ERISIM_MIN_GAP_MS = 340;
     private static final String CHANNEL = "renkayirt";
@@ -496,34 +499,7 @@ public class CaptureService extends Service implements NisanView.Host {
             }
             return;
         }
-        int[] geo = new int[4];
-        int[] lab = photoDetector.regionMap(geo);
-        int n = photoDetector.regionCount();
-        int total = geo[0] * geo[1];
-        Integer[] order = new Integer[n];
-        int m = 0;
-        for (int r = 0; r < n; r++) {
-            int c = photoDetector.regionClass(r);
-            int a = photoDetector.regionArea(r);
-            if (c <= 0 || c == badge || a < 12 || a * 2 > total) continue;
-            if (hunt >= 0 && hunt < ColorGroups.MEMBERS.length && !ColorGroups.inFamily(c, hunt)) continue;
-            if (confused != 0L && ((confused >> c) & 1L) == 0L) continue;
-            order[m++] = r;
-        }
-        final PhotoDetector pd = photoDetector;
-        java.util.Arrays.sort(order, 0, m, new java.util.Comparator<Integer>() {
-            @Override
-            public int compare(Integer x, Integer y) {
-                return pd.regionArea(y) - pd.regionArea(x);
-            }
-        });
-        for (int i = 0; i < m && i < 60; i++) {
-            int r = order[i];
-            java.util.List<float[]> loops = AlanCizgisi.contours(lab, geo[0], geo[1], geo[2], geo[3], new int[]{r}, 2);
-            if (loops.isEmpty()) continue;
-            regs.add(loops);
-            cls.add(photoDetector.regionClass(r));
-        }
+        Desen.photoRegions(photoDetector, hunt, confused, badge, regs, cls);
     }
 
     /**
@@ -1341,6 +1317,14 @@ public class CaptureService extends Service implements NisanView.Host {
             // ekran dondu: eski boyuttaki kare (yolda kalmis) atlanir
             if (img != null && (img.getWidth() != capW || img.getHeight() != capH)) return;
             if (argb != null && argb.length != capW * capH) return;
+            if (kameraAcik) {
+                if (!kameraTemiz) {
+                    clearAll();
+                    kameraTemiz = true;
+                }
+                return;
+            }
+            kameraTemiz = false;
             if (nisanOn) {
                 long nt = SystemClock.uptimeMillis();
                 if (nt - lastNisan >= 70) {

@@ -98,10 +98,15 @@ final class PhotoDetector {
     private float[][] prevPos = new float[0][];             // onceki taramanin simgeleri {x, y, sinif}
 
     PhotoDetector(int w, int h) {
+        this(w, h, false);
+    }
+
+    /** full: karenin tamami okunur (kamera goruntusu: durum / gezinme cubugu yok). */
+    PhotoDetector(int w, int h, boolean full) {
         this.w = w;
         this.h = h;
-        y0 = (int) (SKIP_TOP * h);
-        int y1 = h - (int) (SKIP_BOTTOM * h);
+        y0 = full ? 0 : (int) (SKIP_TOP * h);
+        int y1 = full ? h : h - (int) (SKIP_BOTTOM * h);
         gw = Math.max(1, w / CELL);
         gh = Math.max(1, (y1 - y0) / CELL);
         int n = gw * gh;

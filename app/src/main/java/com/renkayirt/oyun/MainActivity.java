@@ -537,6 +537,26 @@ public class MainActivity extends Activity {
                                 + "code below it. Color labels are hidden while the crosshair is open. Tap the ✕ on the "
                                 + "magnifier to close it."));
 
+        // Kamera modu: gercek dunyadaki renkler (kiyafet, meyve, kablo). Ekran yakalama gerekmez.
+        button(root, t("Kamera modu: etraftaki renkleri etiketle", "Camera mode: label colors around you"),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        startActivity(new Intent(MainActivity.this, KameraActivity.class));
+                    }
+                });
+        new Info(root, t("Kamerayı bir şeye doğrult, renkler etiketlenir.", "Point the camera at something, colors get labels."),
+                t("Arka kamera açılır; görüntüdeki renklere etiket (ya da desen) konur, bunun için ekran izni gerekmez. "
+                                + "Rengini öğrenmek istediğin yere dokun: alttaki yazı o noktanın rengini söyler. \"Dondur\" "
+                                + "görüntüyü durdurur, durmuş görüntüde de noktayı gezdirebilirsin. Karanlıkta \"Fener\". "
+                                + "Işığın rengi ve kamera, renkleri biraz kaydırabilir: ekran etiketlerinden daha az kesindir. "
+                                + "Görüntü yalnız telefonda işlenir, kaydedilmez.",
+                        "The back camera opens; colors in the picture get labels (or patterns), no screen permission is "
+                                + "needed. Tap where you want to know the color: the text at the bottom tells the color at that "
+                                + "dot. \"Freeze\" stops the picture, and you can still move the dot on it. In the dark, "
+                                + "\"Torch\". The color of the light and the camera can shift colors a little: less exact than "
+                                + "screen labels. The picture is processed only on the phone and is not saved."));
+
         // Dil / Language: telefona gore (varsayilan), Turkce, English. Degisince ekran yeniden kurulur.
         label(root, "Dil / Language", 18, true);
         addRadios(root, new String[]{t("Telefonun dili", "Phone language"), "Türkçe", "English"}, "dil", 600, Dil.AUTO,

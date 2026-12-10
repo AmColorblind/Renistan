@@ -149,4 +149,41 @@ final class Desen {
             else c.drawLine(o - 1, -1, o + t + 1, t + 1, p);         // "\"
         }
     }
+
+    /**
+     * Karmasik modun desen alanlari: algilayicinin tum alanlari; en az 12 kare (~15 dp kare), karenin en fazla yarisi,
+     * kose rozetindeki baskin renk haric; Renk avcisi (hunt >= 0) ve Karistirdigim renkler (confused != 0) suzgeci;
+     * buyukten kucuge en fazla 60 alan. regs: her alanin halkalari (dis + delikler), cls: sinifi.
+     */
+    static void photoRegions(final PhotoDetector pd, int hunt, long confused, int badge,
+                             java.util.List<java.util.List<float[]>> regs, java.util.List<Integer> cls) {
+        int[] geo = new int[4];
+        int[] lab = pd.regionMap(geo);
+        if (lab == null) return;
+        int n = pd.regionCount();
+        int total = geo[0] * geo[1];
+        Integer[] order = new Integer[n];
+        int m = 0;
+        for (int r = 0; r < n; r++) {
+            int c = pd.regionClass(r);
+            int a = pd.regionArea(r);
+            if (c <= 0 || c == badge || a < 12 || a * 2 > total) continue;
+            if (hunt >= 0 && hunt < ColorGroups.MEMBERS.length && !ColorGroups.inFamily(c, hunt)) continue;
+            if (confused != 0L && ((confused >> c) & 1L) == 0L) continue;
+            order[m++] = r;
+        }
+        java.util.Arrays.sort(order, 0, m, new java.util.Comparator<Integer>() {
+            @Override
+            public int compare(Integer x, Integer y) {
+                return pd.regionArea(y) - pd.regionArea(x);
+            }
+        });
+        for (int i = 0; i < m && i < 60; i++) {
+            int r = order[i];
+            java.util.List<float[]> loops = AlanCizgisi.contours(lab, geo[0], geo[1], geo[2], geo[3], new int[]{r}, 2);
+            if (loops.isEmpty()) continue;
+            regs.add(loops);
+            cls.add(pd.regionClass(r));
+        }
+    }
 }
