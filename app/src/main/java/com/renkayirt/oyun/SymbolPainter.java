@@ -35,10 +35,29 @@ final class SymbolPainter {
             "NAV", "LAV", "PER", "MNT", "CRM", "PCH", "ROS", "MAU", "OLV", "EGP",
             "TEA", "PLM", "BEI", "BLK", "GRY"};
 
-    /** Ekranda ve listede gorunen kod (dile gore). Gecersiz sinifta bos. */
+    /** Ekranda ve listede gorunen kod: kullanicinin kendi kisaltmasi (ayar "kod@sinif") varsa o, yoksa dile gore. */
     static String code(int cls) {
         if (cls < 1 || cls >= CODES.length) return "";
+        String c = custom[cls];
+        if (c != null) return c;
         return Dil.en ? CODES_EN[cls] : CODES[cls];
+    }
+
+    /** Uygulamanin kendi kodu (kullanici kisaltmasi olmadan, dile gore). */
+    static String defaultCode(int cls) {
+        if (cls < 1 || cls >= CODES.length) return "";
+        return Dil.en ? CODES_EN[cls] : CODES[cls];
+    }
+
+    /** Kendi kisaltmalar (10 Aralik 2026, Hasan): null = uygulamanin kodu. load() ile ayardan okunur. */
+    private static volatile String[] custom = new String[31];
+
+    /** Kendi kisaltmayi temizler: bosluksuz, buyuk harf (Turkce), en fazla 3 karakter; bossa null. */
+    static String cleanCode(String s) {
+        if (s == null) return null;
+        s = s.replaceAll("\\s+", "").toUpperCase(new java.util.Locale("tr", "TR"));
+        if (s.length() > 3) s = s.substring(0, 3);
+        return s.isEmpty() ? null : s;
     }
 
     /** Renk adi (dile gore). */
@@ -87,6 +106,9 @@ final class SymbolPainter {
         int a = pkg != null && p.contains("saydam@" + pkg) ? p.getInt("saydam@" + pkg, 100) : p.getInt("saydam", 100);
         alpha = Math.round(255 * Math.max(30, Math.min(100, a)) / 100f);
         edgeK = Math.max(40, Math.min(180, p.getInt("kenar", 100))) / 100f;
+        String[] c = new String[CODES.length];
+        for (int i = 1; i < c.length; i++) c[i] = cleanCode(p.getString("kod@" + i, null));
+        custom = c;
     }
 
     /**

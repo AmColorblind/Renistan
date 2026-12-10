@@ -61,6 +61,9 @@ public class ResimActivity extends Activity {
     private float probeX = -1f, probeY = -1f;     // gorunumde oran; -1: nokta yok
     private volatile int scanGen;
     private boolean picking;
+    private volatile boolean sameMode;           // ayni rengi bul
+    private volatile int sameCls;
+    private Button sameBtn;
 
     private static String t(String tr, String en) {
         return Dil.t(tr, en);
@@ -184,6 +187,12 @@ public class ResimActivity extends Activity {
                 pick();
             }
         });
+        sameBtn = rowButton(row, t("Aynı renk", "Same color"), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setSameMode(!sameMode);
+            }
+        });
         rowButton(row, t("Kaydet", "Save"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -223,12 +232,28 @@ public class ResimActivity extends Activity {
         });
     }
 
-    private void rowButton(LinearLayout row, String s, View.OnClickListener l) {
+    private Button rowButton(LinearLayout row, String s, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s);
         b.setAllCaps(false);
         b.setOnClickListener(l);
         row.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        return b;
+    }
+
+    /** Ayni rengi bul: noktadaki renk; resimde o renkteki her yer cizgiyle isaretlenir. Baska yere dokununca o renk. */
+    private void setSameMode(boolean on) {
+        if (on) {
+            int c = probeX >= 0f ? KareEtiket.probeClass(capPx, capW, capH, probeX, probeY) : 0;
+            if (c <= 0) {
+                Toast.makeText(this, t("Önce bir renge dokun", "Tap a color first"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            sameCls = c;
+        }
+        sameMode = on;
+        sameBtn.setText(on ? t("Aynı renk ✓", "Same color ✓") : t("Aynı renk", "Same color"));
+        scheduleScan();
     }
 
     /** Resmi yukler (en uzun kenar en fazla MAX_SIDE; Android 9+ dondurme bilgisine uyar). */
@@ -378,6 +403,7 @@ public class ResimActivity extends Activity {
                 lab = l;
                 l.reset();
                 l.setValid(x0, y0, x1, y1);
+                l.only = sameMode ? sameCls : 0;
                 try {
                     l.run(p, prefs, ov);
                 } catch (Throwable e) {
@@ -397,6 +423,12 @@ public class ResimActivity extends Activity {
     }
 
     private void showProbe() {
+        KareEtiket l = lab;
+        if (sameMode && sameCls > 0 && l != null) {
+            readout.setText(t("Aynı renk: ", "Same color: ") + KareEtiket.nameCode(sameCls) + "  ·  " + l.onlyCount
+                    + t(" yer", l.onlyCount == 1 ? " place" : " places"));
+            return;
+        }
         if (probeX < 0f) return;
         readout.setText(t("Noktadaki renk: ", "Color at the dot: ") + KareEtiket.probeText(capPx, capW, capH, probeX, probeY));
     }
@@ -478,6 +510,14 @@ public class ResimActivity extends Activity {
                     probeX = Math.max(0f, Math.min(1f, e.getX() / getWidth()));
                     probeY = Math.max(0f, Math.min(1f, e.getY() / getHeight()));
                     invalidate();
+                    if (sameMode) {
+                        int c = KareEtiket.probeClass(capPx, capW, capH, probeX, probeY);
+                        if (c > 0 && c != sameCls) {
+                            sameCls = c;
+                            scheduleScan();
+                            return true;
+                        }
+                    }
                     showProbe();
                     return true;
                 }

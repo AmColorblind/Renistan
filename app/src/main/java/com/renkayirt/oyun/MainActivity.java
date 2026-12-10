@@ -650,11 +650,16 @@ public class MainActivity extends Activity {
                 t("Arka kamera açılır; görüntüdeki renklere etiket (ya da desen) konur, bunun için ekran izni gerekmez. "
                                 + "Rengini öğrenmek istediğin yere dokun: alttaki yazı o noktanın rengini söyler. \"Dondur\" "
                                 + "görüntüyü durdurur, durmuş görüntüde de noktayı gezdirebilirsin. Karanlıkta \"Fener\". "
+                                + "\"Aynı renk\": noktadaki renkteki her yer işaretlenir (dokununca aranan renk değişir). "
+                                + "\"Işık\": şarj aleti, modem gibi küçük lambaların rengini söyler (görüntü kararır, lambayı "
+                                + "halkanın içine al). "
                                 + "Işığın rengi ve kamera, renkleri biraz kaydırabilir: ekran etiketlerinden daha az kesindir. "
                                 + "Görüntü yalnız telefonda işlenir, kaydedilmez.",
                         "The back camera opens; colors in the picture get labels (or patterns), no screen permission is "
                                 + "needed. Tap where you want to know the color: the text at the bottom tells the color at that "
-                                + "dot. \"Freeze\" stops the picture, and you can still move the dot on it. In the dark, "
+                                + "dot. \"Freeze\" stops the picture, and you can still move the dot on it. \"Same color\": every "
+                                + "place with the color at the dot is marked (tap to change it). \"Light\": tells the color of small "
+                                + "lamps like a charger or router light (the picture gets dark; put the lamp in the ring). In the dark, "
                                 + "\"Torch\". The color of the light and the camera can shift colors a little: less exact than "
                                 + "screen labels. The picture is processed only on the phone and is not saved."));
         button(root, t("Resim modu: galerideki resmi etiketle", "Picture mode: label a picture from the gallery"),
@@ -667,7 +672,8 @@ public class MainActivity extends Activity {
         new Info(root, t("Galeriden seç ya da resimde Paylaş → RenkAyırt.", "Pick from the gallery, or Share → RenkAyırt on a picture."),
                 t("Bir resim seç (ya da WhatsApp, galeri gibi bir uygulamada resmi aç, Paylaş → RenkAyırt). Resimdeki renklere "
                                 + "etiket konur. İki parmakla büyütüp kaydırınca görünen kısım yeniden etiketlenir: küçük yerler de "
-                                + "etiket alır. Dokunduğun yerin rengi altta yazar. \"Kaydet\" etiketli hali galeriye (Resimler/"
+                                + "etiket alır. Dokunduğun yerin rengi altta yazar. \"Aynı renk\" o renkteki her yeri işaretler. "
+                                + "\"Kaydet\" etiketli hali galeriye (Resimler/"
                                 + "RenkAyirt) kaydeder, \"Gönder\" başkasına yollar. Kamera ekranında da aynı iki düğme var. "
                                 + "Resim yalnız telefonda işlenir.",
                         "Pick a picture (or open a picture in an app like WhatsApp or the gallery, Share → RenkAyırt). The "
@@ -774,6 +780,18 @@ public class MainActivity extends Activity {
         note(root, t("%100 tam görünür; azaldıkça etiketin altı görünür.", "100% fully visible; lower shows what is under the label."));
         slider(root, t("Harf kenarı kalınlığı", "Letter edge thickness"), "kenar", 40, 180, 100, null);
         note(root, t("Harflerin siyah kenarı (sarı plakada etkisi yok).", "The black edge of the letters (no effect on the yellow plate)."));
+        button(root, customText(), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                editCodes((Button) v);
+            }
+        });
+        new Info(root, t("KRM yerine istediğin kısaltmayı yaz.", "Write your own code instead of RED."),
+                t("Listeden bir renge dokun ve en fazla 3 harf yaz (ör. Kırmızı için KIR). Etiketlerde, nişangâhta, kamerada "
+                                + "ve listede senin yazdığın görünür. Boş bırakırsan uygulamanın kodu döner. \"Hepsini sıfırla\" "
+                                + "hepsini geri alır.",
+                        "Tap a color in the list and write up to 3 letters. Labels, the crosshair, the camera and the list show "
+                                + "what you wrote. Leave it empty to get the app's code back. \"Reset all\" undoes all of them."));
 
         label(root, t("Etiket alanı", "Label area"), 16, true);
         checkBox(root, t("Etiket alanını göster (renge özel çizgi)", "Show label areas (line per color)"), "alan", true)
@@ -1017,6 +1035,7 @@ public class MainActivity extends Activity {
         setContentView(sv);
         fitSystemBars(sv);
         if (!prefs.getBoolean("rehber", false)) Rehber.show(this, prefs); // ilk acilis tanitimi
+        setShortcuts();
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -1125,6 +1144,118 @@ public class MainActivity extends Activity {
                 RenkCizgisi.drawFamily(c, path, f, d, lp);
             }
         }
+    }
+
+    /** Uygulama simgesine uzun basinca: Kamera modu ve Resim modu (dile gore; ana ekrana da surüklenebilir). */
+    private void setShortcuts() {
+        try {
+            android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+            if (sm == null) return;
+            android.content.pm.ShortcutInfo kam = new android.content.pm.ShortcutInfo.Builder(this, "kamera")
+                    .setShortLabel(t("Kamera", "Camera"))
+                    .setLongLabel(t("Kamera modu", "Camera mode"))
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_kisayol_kamera))
+                    .setIntent(new Intent(Intent.ACTION_VIEW, null, this, KameraActivity.class))
+                    .build();
+            android.content.pm.ShortcutInfo res = new android.content.pm.ShortcutInfo.Builder(this, "resim")
+                    .setShortLabel(t("Resim", "Picture"))
+                    .setLongLabel(t("Resim modu", "Picture mode"))
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_kisayol_resim))
+                    .setIntent(new Intent(Intent.ACTION_MAIN, null, this, ResimActivity.class))
+                    .build();
+            sm.setDynamicShortcuts(java.util.Arrays.asList(kam, res));
+        } catch (Exception e) {
+            // kisayol yalniz kolaylik; hata uygulamayi durdurmasin
+        }
+    }
+
+    /** "Kendi kisaltmalarim" dugmesinin yazisi: kac renk degisti. */
+    private String customText() {
+        int n = 0;
+        for (int i = 1; i < SymbolPainter.CODES.length; i++) if (SymbolPainter.cleanCode(prefs.getString("kod@" + i, null)) != null) n++;
+        return t("Kendi kısaltmalarım (" + n + " değişti)", "My own codes (" + n + " changed)");
+    }
+
+    /** Renk listesi: dokununca o rengin kisaltmasi yazilir. */
+    private void editCodes(final Button btn) {
+        int[] rows = ColorGroups.rows();
+        int n = 0;
+        for (int r : rows) if (r > 0) n++;
+        final int[] cls = new int[n];
+        String[] names = new String[n];
+        int i = 0;
+        for (int r : rows) {
+            if (r <= 0) continue;
+            cls[i] = r;
+            String nm = SymbolPainter.name(r);
+            int par = nm.indexOf(" (");
+            String own = SymbolPainter.cleanCode(prefs.getString("kod@" + r, null));
+            names[i] = (par > 0 ? nm.substring(0, par) : nm) + ":  " + SymbolPainter.code(r)
+                    + (own != null ? t("   (asıl " , "   (app ") + SymbolPainter.defaultCode(r) + ")" : "");
+            i++;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(t("Kendi kısaltmalarım", "My own codes"))
+                .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        editOneCode(cls[which], btn);
+                    }
+                })
+                .setNeutralButton(t("Hepsini sıfırla", "Reset all"), new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        SharedPreferences.Editor e = prefs.edit();
+                        for (int k = 1; k < SymbolPainter.CODES.length; k++) e.remove("kod@" + k);
+                        e.apply();
+                        SymbolPainter.load(prefs, null);
+                        refreshViews();
+                        btn.setText(customText());
+                    }
+                })
+                .setNegativeButton(t("Kapat", "Close"), null)
+                .show();
+    }
+
+    private void editOneCode(final int c, final Button btn) {
+        final android.widget.EditText ed = new android.widget.EditText(this);
+        ed.setSingleLine(true);
+        ed.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(3)});
+        ed.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        ed.setHint(SymbolPainter.defaultCode(c));
+        String own = SymbolPainter.cleanCode(prefs.getString("kod@" + c, null));
+        if (own != null) ed.setText(own);
+        ed.setTextSize(24);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        box.addView(ed, new LinearLayout.LayoutParams(-1, -2));
+        String nm = SymbolPainter.name(c);
+        int par = nm.indexOf(" (");
+        new android.app.AlertDialog.Builder(this)
+                .setTitle((par > 0 ? nm.substring(0, par) : nm) + t(" için kısaltma (en fazla 3 harf)", ": code (up to 3 letters)"))
+                .setView(box)
+                .setPositiveButton(t("Tamam", "OK"), new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        String v = SymbolPainter.cleanCode(ed.getText().toString());
+                        if (v == null || v.equals(SymbolPainter.defaultCode(c))) prefs.edit().remove("kod@" + c).apply();
+                        else prefs.edit().putString("kod@" + c, v).apply();
+                        SymbolPainter.load(prefs, null);
+                        refreshViews();
+                        btn.setText(customText());
+                    }
+                })
+                .setNeutralButton(t("Uygulamanın kodu", "App's code"), new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        prefs.edit().remove("kod@" + c).apply();
+                        SymbolPainter.load(prefs, null);
+                        refreshViews();
+                        btn.setText(customText());
+                    }
+                })
+                .setNegativeButton(t("İptal", "Cancel"), null)
+                .show();
     }
 
     /** "Karistirdigim renkler" dugmesinin yazisi: kac renk secili. */

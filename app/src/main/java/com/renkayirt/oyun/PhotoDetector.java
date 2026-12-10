@@ -137,6 +137,11 @@ final class PhotoDetector {
     /** Taranan ilk satir. Bunun ustundeki pikseller (durum cubugu) okunmaz. */
     int firstRow() { return y0; }
 
+    /** Kose rozeti (ekranin cogunu kaplayan renk, sag ust kose) acik mi. Kamera ve resimde kapali: rozet alani okunmaz
+     *  oldugu icin oradaki nesne (ornegin resmin sag ust kosesindeki karo) etiketsiz kaliyordu. Varsayilan acik. */
+    private boolean badgeOn = true;
+    void setBadgeOn(boolean on) { badgeOn = on; }
+
     /** Ekranda cizili sembol dairelerini (x, y, sembol yaricapi, doldurma yaricapi; kucuk olcekte) bildirir. */
     void setSymbolDiscs(float[] d, int n) {
         discs = d;
@@ -475,7 +480,8 @@ final class PhotoDetector {
         badge = 0;
         final float[][] prev = prevPos;                      // erken donuslerde bos kalir
         prevPos = new float[0][];
-        badgeRect(w, h, rect);
+        if (badgeOn) badgeRect(w, h, rect);
+        else rect[0] = rect[1] = rect[2] = rect[3] = 0f; // bos dikdortgen: hicbir kare maskelenmez
         final int total = gw * gh;
         final boolean st = sticky && prevValid && holdNow;
 
@@ -619,7 +625,9 @@ final class PhotoDetector {
         // 5) ekranin 2/3'unden fazlasini tek renk kapliyorsa: rozet
         Arrays.fill(cnt, 0);
         for (int k = 0; k < total; k++) cnt[g2[k]]++;
-        if (prevBadge > 0 && cnt[prevBadge] >= DOMINANT_KEEP * total) {
+        if (!badgeOn) {
+            badge = 0;
+        } else if (prevBadge > 0 && cnt[prevBadge] >= DOMINANT_KEEP * total) {
             badge = prevBadge;
         } else {
             for (int c = 1; c < 64; c++) {

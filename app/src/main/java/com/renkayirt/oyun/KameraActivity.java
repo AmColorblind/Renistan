@@ -31,6 +31,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -74,6 +75,13 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
     private Size size;
     private float aspect = 16f / 9f;           // goruntunun boy / en orani (dik tutulan telefonda)
     private boolean afContinuous;
+    private int aeMin;                         // en karanlik pozlama dengelemesi (isik okuma)
+    private volatile boolean lightMode;        // isik okuma: karanlik pozlama, lambanin rengi
+    private volatile boolean sameMode;         // ayni rengi bul
+    private volatile int sameCls;
+    private Button lightBtn;
+    private Button sameBtn;
+    private boolean overlayCleared;
     private boolean hasFlash;
     private boolean torch;
     private volatile boolean frozen;
@@ -142,6 +150,8 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
             aspect = sideways ? size.getWidth() / (float) size.getHeight() : size.getHeight() / (float) size.getWidth();
             Boolean fl = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
             hasFlash = fl != null && fl;
+            android.util.Range<Integer> ae = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE);
+            aeMin = ae != null ? ae.getLower() : 0;
             int[] af = ch.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
             if (af != null) for (int m : af) if (m == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) afContinuous = true;
         } catch (Exception e) {
@@ -175,8 +185,10 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
         TextView hint = new TextView(this);
         hint.setTextColor(0xFFBBBBBB);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        hint.setText(t("Rengini öğrenmek istediğin yere dokun. Işık ve kamera renkleri biraz değiştirebilir.",
-                "Tap where you want to know the color. Light and the camera can shift colors a little."));
+        hint.setText(t("Rengini öğrenmek istediğin yere dokun. Aynı renk: o renkteki her yer işaretlenir. Işık: şarj, modem "
+                        + "gibi lambaların rengi.",
+                "Tap where you want to know the color. Same color: every place with that color is marked. Light: the color "
+                        + "of lamps like a charger or router light."));
         bar.addView(hint);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -195,6 +207,12 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
             }
         });
         if (!hasFlash) torchBtn.setVisibility(View.GONE);
+        lightBtn = rowButton(row, t("Işık", "Light"), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setLightMode(!lightMode);
+            }
+        });
         rowButton(row, t("Kapat", "Close"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -204,6 +222,12 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
         bar.addView(row);
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
+        sameBtn = rowButton(row2, t("Aynı renk", "Same color"), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setSameMode(!sameMode);
+            }
+        });
         rowButton(row2, t("Kaydet", "Save"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -421,6 +445,7 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
         if (ss == null || req == null || frozen) return;
         try {
             req.set(CaptureRequest.FLASH_MODE, torch ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
+            req.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, lightMode ? aeMin : 0);
             ss.setRepeatingRequest(req.build(), null, camH);
         } catch (CameraAccessException | IllegalStateException | IllegalArgumentException e) {
             // oturum kapanmis olabilir (arka plana gecis)
@@ -498,18 +523,96 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
         }
     };
 
-    /** Is parcacigi: algila, yumusat, suz, ciz; noktanin rengini yaz. */
+    /** Is parcacigi: algila, yumusat, suz, ciz; noktanin rengini yaz. Isik okumada etiket yok, lambanin rengi. */
     private void scan(Bitmap b) {
         if (b != bmp || b.getWidth() != capW || b.getHeight() != capH) return; // boyut degisti
         int[] p = px;
         b.getPixels(p, 0, capW, 0, 0, capW, capH);
-        pd.run(p, prefs, ov);
+        if (lightMode) {
+            if (!overlayCleared) {
+                KareEtiket.clear(ov, capW, capH);
+                overlayCleared = true;
+            }
+        } else {
+            overlayCleared = false;
+            pd.only = sameMode ? sameCls : 0;
+            pd.run(p, prefs, ov);
+        }
         lastPx = p.clone();
         readProbe(p);
     }
 
     private void readProbe(int[] p) {
-        showText(t("Noktadaki renk: ", "Color at the dot: ") + KareEtiket.probeText(p, capW, capH, probeX, probeY));
+        if (lightMode) {
+            showText(t("Işık: ", "Light: ") + KareEtiket.lightName(KareEtiket.lightHue(p, capW, capH, probeX, probeY)));
+        } else if (sameMode && sameCls > 0) {
+            showText(t("Aynı renk: ", "Same color: ") + KareEtiket.nameCode(sameCls) + "  ·  " + pd.onlyCount
+                    + t(" yer", pd.onlyCount == 1 ? " place" : " places"));
+        } else {
+            showText(t("Noktadaki renk: ", "Color at the dot: ") + KareEtiket.probeText(p, capW, capH, probeX, probeY));
+        }
+    }
+
+    /** Isik okuma: karanlik pozlama (lamba doymasin), etiketler gizlenir, halkadaki lambanin rengi yazar. */
+    private void setLightMode(boolean on) {
+        lightMode = on;
+        lightBtn.setText(on ? t("Işık ✓", "Light ✓") : t("Işık", "Light"));
+        if (on) {
+            if (sameMode) setSameMode(false);
+            if (torch) {
+                torch = false;
+                torchBtn.setText(t("Fener", "Torch"));
+            }
+            if (frozen) setFrozen(false);
+            Toast.makeText(this, t("Işık okuma: lambayı halkanın içine al", "Light reading: put the lamp inside the ring"),
+                    Toast.LENGTH_SHORT).show();
+        }
+        if (pd != null) {
+            final KareEtiket k = pd;
+            Handler h = workH;
+            if (h != null) {
+                h.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        k.reset();
+                    }
+                });
+            }
+        }
+        repeat();
+    }
+
+    /** Ayni rengi bul: halkadaki renk secilir; goruntude o renkteki her yer cizgiyle isaretlenir. Dokununca renk degisir. */
+    private void setSameMode(boolean on) {
+        if (on) {
+            if (lightMode) setLightMode(false);
+            int c = KareEtiket.probeClass(lastPx, capW, capH, probeX, probeY);
+            if (c <= 0) {
+                Toast.makeText(this, t("Önce bir renge dokun", "Tap a color first"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            sameCls = c;
+        }
+        sameMode = on;
+        sameBtn.setText(on ? t("Aynı renk ✓", "Same color ✓") : t("Aynı renk", "Same color"));
+        rescanFrozen();
+    }
+
+    /** Donmus karede (yeni kare gelmez) ayni renk / nokta degisince son kareyi yeniden isler. */
+    private void rescanFrozen() {
+        final Handler h = workH;
+        final int[] p = lastPx;
+        if (h == null || p == null) return;
+        h.post(new Runnable() {
+            @Override
+            public void run() {
+                if (frozen && !lightMode && pd != null && p.length == capW * capH) {
+                    pd.only = sameMode ? sameCls : 0;
+                    pd.run(p.clone(), prefs, ov);
+                }
+                readProbe(p);
+            }
+        });
     }
 
     /**
@@ -589,18 +692,11 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
             probeX = Math.max(0f, Math.min(1f, e.getX() / getWidth()));
             probeY = Math.max(0f, Math.min(1f, e.getY() / getHeight()));
             invalidate();
-            if (frozen) {
-                final Handler h = workH;
-                final int[] p = lastPx;
-                if (h != null && p != null) {
-                    h.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            readProbe(p);
-                        }
-                    });
-                }
+            if (sameMode && a == MotionEvent.ACTION_DOWN) {
+                int c = KareEtiket.probeClass(lastPx, capW, capH, probeX, probeY);
+                if (c > 0) sameCls = c; // ayni renk: dokunulan renk aranir
             }
+            if (frozen) rescanFrozen();
             return true;
         }
 

@@ -9,4 +9,6 @@ public interface SharedPreferences {
     long getLong(String key, long defValue);
 
     boolean contains(String key);
+
+    String getString(String key, String defValue);
 }

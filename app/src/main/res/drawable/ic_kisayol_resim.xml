@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kisayol simgesi: resim (kendi cizimimiz) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:pathData="M24,0 a24,24 0 1,0 0.01,0 Z" android:fillColor="#FF24272C" />
+    <path android:pathData="M12,13 h24 a2,2 0 0 1 2,2 v18 a2,2 0 0 1 -2,2 h-24 a2,2 0 0 1 -2,-2 v-18 a2,2 0 0 1 2,-2 Z"
+        android:fillColor="#FFFFD84D" />
+    <path android:pathData="M13,32 l7,-9 l5,6 l3,-3.5 l6,6.5 Z" android:fillColor="#FF24272C" />
+    <path android:pathData="M30,17 a2.5,2.5 0 1,0 0.01,0 Z" android:fillColor="#FF24272C" />
+</vector>

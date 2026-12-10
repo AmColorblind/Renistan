@@ -72,7 +72,9 @@ def visible(n, h):
 
 def prefs_parse(text):
     """shared_prefs/ayar.xml icerigi -> {anahtar: deger metni}."""
-    return dict((m.group(1), m.group(2)) for m in re.finditer(r'<(?:int|boolean|long|float) name="([^"]+)" value="([^"]+)"', text))
+    d = dict((m.group(1), m.group(2)) for m in re.finditer(r'<(?:int|boolean|long|float) name="([^"]+)" value="([^"]+)"', text))
+    d.update((m.group(1), m.group(2)) for m in re.finditer(r'<string name="([^"]+)">([^<]*)</string>', text))
+    return d
 
 
 def secili_mi(nodes, ad):
@@ -498,6 +500,19 @@ def resim_rehber_denemesi(w, h):
     yazi = [n['text'] for n in app_nodes() if n['text'].startswith('Noktadaki')]
     E.log('  [bilgi] U15 nokta: %s' % yazi)
     check('U15 dokunulan noktanin rengi yazdi', bool(yazi), str(yazi))
+    ar = [n for n in app_nodes() if n['text'] == 'Aynı renk']
+    check('U15 Ayni renk dugmesi', bool(ar))
+    if ar:
+        tap_node(ar[0])
+        time.sleep(3)
+        yazi = [n['text'] for n in app_nodes() if n['text'].startswith(('Aynı renk:', 'Noktadaki'))]
+        E.log('  [bilgi] U15 ayni renk: %s' % yazi)
+        E.emit_image('u15_ayni_renk', E.grab(), scale=2)
+        check('U15 ayni renk yazisi', any(t.startswith('Aynı renk:') for t in yazi), str(yazi))
+        ar = [n for n in app_nodes() if n['text'].startswith('Aynı renk ✓')]
+        if ar:
+            tap_node(ar[0])
+            time.sleep(2)
     k = [n for n in app_nodes() if n['text'] == 'Kaydet']
     check('U15 Kaydet dugmesi', bool(k))
     if k:
@@ -561,6 +576,38 @@ def resim_rehber_denemesi(w, h):
     time.sleep(1)
     E.emit_image('u17_ayar2', E.grab(), scale=2)
     crash_free('U17')
+    # --- U18: kendi kisaltma (Kirmizi -> KIR), sonra hepsini sifirla
+    node = find_visible(w, h, lambda t: t.startswith('Kendi kısaltmalarım ('))
+    check('U18 "Kendi kisaltmalarim" dugmesi', node is not None)
+    if node is not None:
+        tap_node(node)
+        time.sleep(1.5)
+        kr = [n for n in app_nodes() if n['text'].startswith('Kırmızı:')]
+        check('U18 listede Kirmizi', bool(kr))
+        if kr:
+            tap_node(kr[0])
+            time.sleep(1.5)
+            ed = [n for n in app_nodes() if n['cls'].endswith('EditText')]
+            if ed:
+                tap_node(ed[0])
+            E.sh('input text KIR')
+            time.sleep(1)
+            ok = [n for n in app_nodes() if n['text'] in ('Tamam', 'TAMAM')]
+            if ok:
+                tap_node(ok[0])
+            p = prefs_now()
+            check('U18 kod@5=KIR kaydedildi', p.get('kod@5') == 'KIR', 'kod@5=%s' % p.get('kod@5'))
+            seen = sweep(w, h)
+            check('U18 dugme "1 degisti"', any(t.startswith('Kendi kısaltmalarım (1 değişti)') for t in seen))
+            node = find_visible(w, h, lambda t: t.startswith('Kendi kısaltmalarım ('))
+            if node is not None:
+                tap_node(node)
+                time.sleep(1.5)
+                rs = [n for n in app_nodes() if n['text'] in ('Hepsini sıfırla', 'HEPSİNİ SIFIRLA')]
+                if rs:
+                    tap_node(rs[0])
+            check('U18 sifirlandi', prefs_now().get('kod@5') is None)
+    crash_free('U18')
     E.adb('shell', 'am', 'force-stop', PKG)
 
 
@@ -680,6 +727,19 @@ def yeni_ozellik_denemesi(w, h):
         dv = [n for n in app_nodes() if n['text'] == 'Devam']
         if dv:
             tap_node(dv[0])
+            time.sleep(2)
+    lb = [n for n in app_nodes() if n['text'] == 'Işık']
+    check('U14 Isik dugmesi', bool(lb))
+    if lb:
+        tap_node(lb[0])
+        time.sleep(4)
+        yazi = [n['text'] for n in app_nodes() if n['text'].startswith(('Işık:', 'Noktadaki'))]
+        E.log('  [bilgi] U14 isik okuma: %s' % yazi)
+        E.emit_image('u14_isik', E.grab(), scale=2)
+        check('U14 isik okuma yazisi', any(t.startswith('Işık:') for t in yazi), str(yazi))
+        lb = [n for n in app_nodes() if n['text'].startswith('Işık ✓')]
+        if lb:
+            tap_node(lb[0])
             time.sleep(2)
     k = [n for n in app_nodes() if n['text'] == 'Kaydet']
     check('U14 Kaydet dugmesi', bool(k))
