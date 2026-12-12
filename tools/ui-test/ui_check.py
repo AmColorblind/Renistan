@@ -678,13 +678,19 @@ def yeni_ozellik_denemesi(w, h):
             tap_node(node)
             time.sleep(1.5)
             # 12 Aralik: hazir secim yok (Ozellik.HAZIR_SECIM kapali); renkler listedeki kutulardan tek tek secilir
+            # Satirin SAG ucuna dokun: yuzen dugme (servis acik) solda satirin ustune binebiliyor; ortaya dokununca
+            # dugme kapanip (OFF) bir renk secilmeden kaliyordu (12 Aralik ui-test f01d104: 4 dokunus, 3 bit, 0 etiket)
             secilen = []
             for n in app_nodes():
                 if any(n['text'].startswith(k) for k in ('Kırmızı  ', 'Turuncu  ', 'Somon  ', 'Gül  ')):
-                    tap_node(n)
+                    x1, y1, x2, y2 = n['bounds']
+                    E.tap(x2 - max(12, (x2 - x1) // 10), (y1 + y2) // 2)
+                    time.sleep(1.0)
                     secilen.append(n['text'])
-                    time.sleep(0.4)
+            isaretli = [n['text'] for n in app_nodes() if n['checked'] and n['text'] in secilen]
             check('U13 listede renk kutulari (kirmizi/turuncu ailesi)', len(secilen) >= 2, ', '.join(secilen))
+            check('U13 dokunulan her renk isaretlendi', len(secilen) > 0 and len(isaretli) == len(secilen),
+                  'isaretli %d / %d' % (len(isaretli), len(secilen)))
             ok = [n for n in app_nodes() if n['text'] == 'Tamam']
             if ok:
                 tap_node(ok[0])
@@ -698,7 +704,8 @@ def yeni_ozellik_denemesi(w, h):
         E.emit_image('u13_karisik', f2, scale=2)
         nb2 = E.nblobs(E.cellmap(f2, base, mask)) if (f2 is not None and base is not None and f2.shape == base.shape) else None
         E.log('  [bilgi] U13 etiket (blob): tum renkler=%s, yalniz secilenler=%s' % (nb, nb2))
-        check('U13 secimle etiket sayisi azaldi', nb is not None and nb2 is not None and nb2 < nb, '%s -> %s' % (nb, nb2))
+        check('U13 secimle etiket sayisi azaldi ama secilen renkler (turuncu vb.) hala etiketli',
+              nb is not None and nb2 is not None and 0 < nb2 < nb, '%s -> %s' % (nb, nb2))
         check('U13 servis calisiyor', E.service_up())
         crash_free('U13')
         # geri al: kutuyu kapat (sonraki denemeler tum renkleri bekler)

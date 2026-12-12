@@ -123,6 +123,12 @@ public class CaptureService extends Service implements NisanView.Host {
     private boolean erisim;          // kare kaynagi erisilebilirlik (MediaProjection yok)
     private boolean erisimBusy;      // istek yolda
     private long erisimLastReq;
+    private long erisimKopuk;        // erisilebilirlik baglantisinin koptugu an (0: bagli)
+    private Object erisimSonPv;      // son kullanilan baglanti (degisince yoldaki istek unutulur)
+    /** Erisilebilirlik baglantisi kopunca bu kadar beklenir; sistem servisi yeniden baglarsa etiketler surer. Android 14
+     *  emulatorunde baska bir uygulama ekran kaydina baslayinca sistem servisi ~1,3 sn birakip yeniden bagladi; RenkAyirt
+     *  hemen durup bir daha acilmiyordu (zorlama 8.-9. tur, 12 Aralik). */
+    private static final long ERISIM_KOPUK_BEKLE_MS = 6000;
     private int erisimFails;
     private boolean erisimClean;     // son erisilebilirlik karesinde bizim katman yok mu (Android 14+ pencere goruntusu)
     private String curPkg;           // erisilebilirlik: on plandaki uygulama (uygulamaya gore mod)
@@ -343,9 +349,32 @@ public class CaptureService extends Service implements NisanView.Host {
             if (!symbolsOn && !nisanOn) wait = 500;
             ErisimKoprusu.Provider pv = ErisimKoprusu.provider;
             if (pv == null) {
-                // servis kapandi (kullanici kapatti ya da sistem): dur
-                dur("erisilebilirlik baglantisi koptu");
+                // baglanti koptu: kullanici kapattiysa geri gelmez -> dur; sistem yeniden baglarsa (ERISIM_KOPUK_BEKLE_MS
+                // icinde) devam. Beklerken eski etiketler silinir (ekran o arada degismis olabilir).
+                if (erisimKopuk == 0L) {
+                    erisimKopuk = now;
+                    clearAll();
+                    Log.i("RenkAyirt", "Erisilebilirlik baglantisi koptu, bekleniyor");
+                }
+                if (now - erisimKopuk >= ERISIM_KOPUK_BEKLE_MS) {
+                    dur("erisilebilirlik baglantisi koptu");
+                    return;
+                }
+                Handler hk = bg;
+                if (hk != null) hk.postDelayed(this, 200);
                 return;
+            }
+            if (erisimKopuk != 0L) {
+                Log.i("RenkAyirt", "Erisilebilirlik baglantisi geri geldi (" + (now - erisimKopuk) + " ms)");
+                erisimKopuk = 0L;
+                gateOpen = false; // etiketler ekran oturunca sifirdan
+                gateCalm = 0;
+                gateTries = 0;
+                needRef = true;
+            }
+            if (pv != erisimSonPv) {
+                erisimSonPv = pv;
+                erisimBusy = false; // eski baglantiya giden istegin yaniti gelmeyecek
             }
             if (Ozellik.UYGULAMAYA_GORE_KAPALI) { // UygulamaKapali.java: "Kapali" uygulamada etiket ve tarama yok
                 int k = kapali.guncelle(prefs, curPkg, nisanOn);

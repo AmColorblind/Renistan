@@ -670,6 +670,7 @@ def _z6a(w, h, yol):
     if yol == 'erisim':
         # Erisim yolunda ekran yansitma yok: baska uygulamanin kaydi bizi durdurmamali
         check('Z6a Erisim: baska uygulama kayda baslayinca servis surdu', sv)
+        check('Z6a Erisim: kayit surerken etiketler geri geldi', es is not None and es >= 3, 'etiket=%s' % es)
     elif not sv:
         check('Z6a yakalama durunca "yeniden baslat" bildirimi cikti', bild)
     temiz('Z6a')
