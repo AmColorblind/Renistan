@@ -320,7 +320,11 @@ def monkey(etiket, tohum, olay, ekstra=''):
     t0 = time.time()
     # monkey surerken perde her 2 sn kapatilir (ust kenardan kaydirma perdeyi acar, monkey paketi disina cikamaz ama
     # perde sistem arayuzudur; acik kalirsa dokunuslar uygulamaya gitmez)
-    out = sh('(while true; do cmd statusbar collapse; sleep 2; done) & P=$!; %s; kill $P' % cmd, timeout=900)
+    # Android 10 emulatorunde monkey 900 sn'de bitmedi ve arka planda surmeye devam etti: ekran hic "bosta" olmadigi icin
+    # uiautomator dokumu bos dondu, sonraki adimlar calismadi (12 Aralik 1. tur). Cihazda 'timeout' + sonunda oldurme.
+    out = sh('(while true; do cmd statusbar collapse; sleep 2; done) & P=$!; timeout 420 %s; kill $P' % cmd, timeout=480)
+    sh('pkill -f com.android.commands.monkey; killall com.android.commands.monkey')
+    time.sleep(2)
     perde_kapat()
     o = monkey_ozet(out)
     log('  [bilgi] %s monkey tohum=%d: olay=%s cokme=%d donma=%d sure=%.0fsn'

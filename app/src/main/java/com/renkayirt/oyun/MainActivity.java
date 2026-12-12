@@ -1440,6 +1440,26 @@ public class MainActivity extends Activity {
                 ? t("Üstte gösterme izni: VAR", "Display over other apps: ALLOWED")
                 : t("Üstte gösterme izni: YOK (1. adımı yap)", "Display over other apps: NOT ALLOWED (do step 1)"));
         if (saveBox != null) saveBox.setChecked(prefs.getBoolean("tasarruf", CaptureService.SAVE_DEFAULT)); // servis kapatmis olabilir
+        // "RenkAyirt durdu, yeniden baslatmak icin dokun" bildiriminden gelindi (KilitBildirimi.java): izni hemen sor
+        Intent gelen = getIntent();
+        if (Ozellik.KILITTE_YENIDEN_BASLAT && gelen != null && gelen.getBooleanExtra(KilitBildirimi.EXTRA, false)) {
+            gelen.removeExtra(KilitBildirimi.EXTRA);
+            KilitBildirimi.kaldir(this);
+            if (Settings.canDrawOverlays(this) && !ErisimKoprusu.built()) {
+                try {
+                    MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                    startActivityForResult(m.createScreenCaptureIntent(), REQ_CAPTURE);
+                } catch (Exception e) {
+                    // izin penceresi acilamadi: kullanici 2. adimla kendisi baslatir
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i); // bildirimden ikinci kez gelince de onResume yeni istegi gorsun
     }
 
     @Override

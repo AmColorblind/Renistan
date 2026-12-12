@@ -114,3 +114,9 @@ Ekran yakalama ile başlatılınca uygulama hangi uygulamada olduğunu bilmez: o
 - `tools/ui-test/ui_check.py`: `_kapali_denemesi` ve `play_denemesi` sonundaki çağrısı (U20; silinmezse "atlandi" yazar)
 - `Ozellik.java`: `UYGULAMAYA_GORE_KAPALI` satırı
 - Telefonlarda kalmış `kapali@...` ayarları zararsızdır (kimse okumaz).
+
+## KILITTE_YENIDEN_BASLAT — Kilitlenince "yeniden başlat" bildirimi (12 Aralık 2026)
+
+- **Ne yapar:** Android 15 (QPR1) ve Android 16, telefon kilitlenince ekran yakalamayı kendisi durdurur. Eskiden RenkAyırt sessizce kapanıyordu, kullanıcı neden etiket gelmediğini anlamıyordu. Şimdi sessiz bir bildirim kalır: "Ekran yakalama durdu … Yeniden başlatmak için dokun." Dokununca ayar ekranı açılır ve ekran yakalama izni hemen sorulur (yalnız "Şimdi başlat" demek yeter).
+- **Anahtar:** `Ozellik.KILITTE_YENIDEN_BASLAT`
+- **Silmek için:** `KilitBildirimi.java` dosyasını sil; `CaptureService.java` içinde `KilitBildirimi` geçen 3 satırı, `MainActivity.java` içinde `onResume` sonundaki "bildirimden gelindi" bloğunu ve `onNewIntent` metodunu sil; `Ozellik.java`'daki satırı sil.

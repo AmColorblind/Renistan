@@ -258,9 +258,14 @@ public class CaptureService extends Service implements NisanView.Host {
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override
                 public void onStop() {
-                    if (!destroyed) stopSelf();
+                    if (!destroyed) {
+                        // biz kapatmadik: sistem durdurdu (Android 15 QPR1+ / 16: ekran kilitlenince). KilitBildirimi.java
+                        if (Ozellik.KILITTE_YENIDEN_BASLAT) KilitBildirimi.goster(CaptureService.this);
+                        stopSelf();
+                    }
                 }
             }, bg);
+            if (Ozellik.KILITTE_YENIDEN_BASLAT) KilitBildirimi.kaldir(this);
 
             wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
             power = (PowerManager) getSystemService(Context.POWER_SERVICE);

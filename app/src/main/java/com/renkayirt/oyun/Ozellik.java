@@ -23,4 +23,7 @@ final class Ozellik {
     /** "Bu uygulama" kartinda "Kapali" secenegi: o uygulama on plandayken etiket yok, tarama yok; baska uygulamada her sey
      *  eskisi gibi. Yalniz erisilebilirlik ile (Play surumu). Dosya: UygulamaKapali.java */
     static final boolean UYGULAMAYA_GORE_KAPALI = true;
+
+    /** Android 15 QPR1 / 16 ekran kilitlenince ekran yakalamayi durdurur: "Yeniden baslatmak icin dokun" bildirimi. Dosya: KilitBildirimi.java */
+    static final boolean KILITTE_YENIDEN_BASLAT = true;
 }
