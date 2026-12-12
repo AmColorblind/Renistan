@@ -12,6 +12,8 @@ Bu dosya ekrana gercekten dokunur:
   U6  Servisi Karmasik + Asiri ile baslat: cokme / ANR yok, tarama hizi (olcum yazisi) okunur, simge gelir mi
   U12 Otomatik mod, U13 Karistirdigim renkler, U14 Kamera modu (yeni_ozellik_denemesi)
   U15 Resim modu, U16 ilk acilis tanitimi, U17 koyu kartli ayar ekrani (resim_rehber_denemesi)
+  U18 "Rengi sesli soyle" kutusu, U19 Hazir secim -> Mavi-sari (yenilikler_denemesi; docs/OZELLIKLER.md)
+  U20 Play: "Bu uygulama" kartinda "Kapali" -> sahnede etiket yok (play_denemesi sonunda)
 Sonda "UI-KONTROL: GECTI" ya da "UI-KONTROL: KALDI" yazar; KALDI ise cikis kodu 1.
 
 Yerel deneme (adb olmadan, yalniz ayristirma kodu):  python3 ui_check.py --selftest
@@ -767,6 +769,113 @@ def yeni_ozellik_denemesi(w, h):
     E.log('  [bilgi] ayar mod: %s' % prefs_now().get('mod'))
 
 
+# Ozellik.MAVI_SARI_HAZIR: ColorGroups.BLUE_YELLOW ile ayni olmali
+MAVI_SARI = (2, 6, 8, 9, 11, 13, 16, 17, 19, 20, 26, 29, 30)
+
+
+def yenilikler_denemesi(w, h):
+    """U18 Rengi sesli soyle (Ozellik.SESLI_SOYLE): kutu var, varsayilan acik, dokununca ayar degisir.
+    U19 Mavi-sari hazir secim (Ozellik.MAVI_SARI_HAZIR): Renkleri sec -> Hazir secim -> Mavi-sari -> ayar.
+    Ozellik derlemede kapaliysa (dugme / kutu yok) madde atlanir, KALDI yazilmaz."""
+    E.log('\n########## U18-U19: YENILIKLER (sesli soyle, mavi-sari) ##########')
+    E.adb('shell', 'am', 'force-stop', PKG)
+    time.sleep(1.5)
+    E.sh('am start -n %s/.MainActivity' % PKG)
+    time.sleep(3)
+    # --- U18
+    node = find_visible(w, h, lambda t: t == 'Rengi sesli söyle')
+    if node is None:
+        E.log('  [bilgi] U18 "Rengi sesli soyle" kutusu yok (Ozellik.SESLI_SOYLE kapali?), atlandi')
+    else:
+        check('U18 "Rengi sesli soyle" varsayilan acik', node['checked'], str(node['checked']))
+        tap_node(node)
+        v = prefs_now().get('sesli')
+        check('U18 dokununca ayar sesli=false', v == 'false', str(v))
+        tap_node(node)
+        v = prefs_now().get('sesli')
+        check('U18 tekrar dokununca sesli=true', v == 'true', str(v))
+        crash_free('U18')
+    # --- U19
+    node = find_visible(w, h, lambda t: t.startswith('Renkleri seç ('))
+    check('U19 "Renkleri sec" dugmesi', node is not None)
+    if node is None:
+        return
+    tap_node(node)
+    time.sleep(1.5)
+    hz = [n for n in app_nodes() if n['text'] == 'Hazır seçim']
+    if not hz:
+        E.log('  [bilgi] U19 "Hazir secim" dugmesi yok (Ozellik.MAVI_SARI_HAZIR kapali?), atlandi')
+        E.sh('input keyevent 4')
+        time.sleep(1.5)
+        return
+    tap_node(hz[0])
+    time.sleep(1.5)
+    ns = app_nodes()
+    check('U19 listede "Kirmizi-yesil" var', any(n['text'] == 'Kırmızı-yeşil' for n in ns))
+    ms = [n for n in ns if n['text'] == 'Mavi-sarı']
+    check('U19 listede "Mavi-sari" var', bool(ms))
+    if ms:
+        tap_node(ms[0])
+        time.sleep(2)
+        p = prefs_now()
+        beklenen = sum(1 << c for c in MAVI_SARI)
+        check('U19 ayar karisik_on=true ve mavi-sari secimi', p.get('karisik_on') == 'true'
+              and p.get('karisik') == str(beklenen), 'karisik_on=%s karisik=%s' % (p.get('karisik_on'), p.get('karisik')))
+        bt = find_visible(w, h, lambda t: t.startswith('Renkleri seç ('))
+        check('U19 dugme "13 secili" yaziyor', bt is not None and bt['text'] == 'Renkleri seç (13 seçili)',
+              None if bt is None else bt['text'])
+    check('U19 uygulama calisiyor', alive())
+    crash_free('U19')
+    # geri al: kutuyu kapat (sonraki denemeler tum renkleri bekler)
+    node = find_visible(w, h, lambda t: t.startswith('Yalnız seçtiğim renkleri göster'))
+    if node is not None and node['checked']:
+        tap_node(node)
+    check('U19 kutu kapatildi', prefs_now().get('karisik_on') != 'true')
+
+
+def _kapali_denemesi(w, h, ad, base, mask):
+    """U20 (Play): "Bu uygulama" kartinda "Kapali" (Ozellik.UYGULAMAYA_GORE_KAPALI) secilince sahne uygulamasinda etiket
+    gelmez; "Genel ayar"a donunce kapali@ anahtari silinir. Son uygulama sahne degilse ya da secenek yoksa atlanir."""
+    E.log('\n########## U20: UYGULAMAYA GORE KAPALI (Play) ##########')
+    H.sahne_resim(ad)
+    time.sleep(5)  # servis sahneyi gorsun: son_uyg = sahne
+    E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
+    time.sleep(3)
+    son = prefs_now().get('son_uyg')
+    if son != E.SAHNE:
+        E.log('  [bilgi] U20 son uygulama sahne degil (%s), atlandi' % son)
+        return
+    node = find_visible(w, h, lambda t: t.startswith('Kapalı (bu uygulamada etiket yok)'))
+    if node is None:
+        E.log('  [bilgi] U20 "Kapali" secenegi yok (Ozellik.UYGULAMAYA_GORE_KAPALI kapali?), atlandi')
+        return
+    tap_node(node)
+    check('U20 ayar kapali@sahne=true', prefs_now().get('kapali@' + son) == 'true')
+    # find_visible (uiautomator) erisilebilirligi gecici durdurur: U10'daki gibi yeniden baslat
+    node = find_visible(w, h, lambda t: t.startswith('2. Başlat (erişilebilirlik)'))
+    time.sleep(2)
+    if node is not None:
+        tap_node(node)
+        time.sleep(3)
+    check('U20 servis calisiyor', E.service_up())
+    H.sahne_resim(ad)
+    time.sleep(10)
+    f = E.grab()
+    E.emit_image('u20_kapali', f, scale=2)
+    nb = E.nblobs(E.cellmap(f, base, mask)) if (f is not None and base is not None and f.shape == base.shape) else None
+    E.log('  [bilgi] U20 kapali uygulamada etiket (blob): %s (U8: >= 3 beklenir)' % nb)
+    check('U20 kapali uygulamada etiket yok (blob <= 1)', nb is not None and nb <= 1, 'blob=%s' % nb)
+    check('U20 servis hala calisiyor', E.service_up())
+    crash_free('U20')
+    # geri al: Genel ayar
+    E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t.startswith('Genel ayar (aşağıdaki Mod)'))
+    if node is not None:
+        tap_node(node)
+    check('U20 Genel ayar secilince kapali@ silindi', ('kapali@' + son) not in prefs_now())
+
+
 APK_DENEY = os.environ.get('APK_DENEY', '/tmp/apks/deney.apk')
 DPKG = 'com.renkayirt.oyun.deney'
 
@@ -964,6 +1073,10 @@ def play_denemesi(w, h):
         check('U11 ekran kapanip acilinca servis calisiyor', canli)
         f2 = E.grab()
         E.emit_image('u11_ekran_acildi', f2, scale=2)
+    try:
+        _kapali_denemesi(w, h, ad, base, mask)
+    except Exception:  # noqa
+        check('U20 beklenmeyen hata', False, traceback.format_exc()[-600:])
     E.adb('shell', 'am', 'force-stop', PKG)
     E.sh('settings put secure enabled_accessibility_services null')
 
@@ -981,7 +1094,7 @@ def main():
     E.sh('appops set %s PROJECT_MEDIA allow' % PKG)
     E.adb('logcat', '-c')
     for adim in (ui_denemesi, servis_denemesi, yatay_nisan_denemesi, yeni_ozellik_denemesi, resim_rehber_denemesi,
-                 deney_denemesi, play_denemesi):
+                 yenilikler_denemesi, deney_denemesi, play_denemesi):
         try:
             adim(w, h)
         except Exception:  # noqa
