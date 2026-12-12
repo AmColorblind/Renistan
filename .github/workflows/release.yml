@@ -12,6 +12,9 @@ on:
       baslik:
         description: 'Surum basligi'
         default: 'RenkAyırt 1.0'
+      erisim:
+        description: 'Erisim (erisilebilirlik) APK de eklensin mi (evet/hayir)'
+        default: 'hayir'
 
 permissions:
   contents: write
@@ -37,6 +40,12 @@ jobs:
       - name: APK derle
         run: gradle assembleDebug --no-daemon --stacktrace
 
+      - name: Erisim APK derle (istenirse)
+        if: inputs.erisim == 'evet'
+        run: |
+          mkdir -p /tmp/erisim && git archive HEAD | tar -x -C /tmp/erisim
+          (cd /tmp/erisim && python3 tools/play/hazirla.py --deneme && gradle assembleDebug --no-daemon -q)
+
       - name: Surumu olustur
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,4 +56,9 @@ jobs:
           cp app/build/outputs/apk/debug/*.apk "RenkAyirt-${surum}.apk"
           # aciklama: docs/surum-notlari/<etiket>.md (yoksa kisa not)
           if [ -f "docs/surum-notlari/${ETIKET}.md" ]; then cp "docs/surum-notlari/${ETIKET}.md" notlar.md; else echo "RenkAyırt ${ETIKET}" > notlar.md; fi
-          gh release create "$ETIKET" "RenkAyirt-${surum}.apk" --target "$GITHUB_SHA" --title "$BASLIK" --notes-file notlar.md
+          dosyalar="RenkAyirt-${surum}.apk"
+          if ls /tmp/erisim/app/build/outputs/apk/debug/*.apk >/dev/null 2>&1; then
+            cp /tmp/erisim/app/build/outputs/apk/debug/*.apk "RenkAyirt-Erisim-${surum}.apk"
+            dosyalar="$dosyalar RenkAyirt-Erisim-${surum}.apk"
+          fi
+          gh release create "$ETIKET" $dosyalar --target "$GITHUB_SHA" --title "$BASLIK" --notes-file notlar.md
