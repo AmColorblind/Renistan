@@ -39,9 +39,6 @@ final class OverlayView extends View {
         scrW = o.scrW;
         scrH = o.scrH;
         areas = o.areas;
-        areaCls = o.areaCls;
-        patRegs = o.patRegs;
-        patCls = o.patCls;
         measure = o.measure;
         measureRgb = o.measureRgb;
         update(o.items, o.capW, o.capH, o.style, o.sizeF, o.badge, o.plate);
