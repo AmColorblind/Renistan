@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <application android:allowBackup="false" android:label="Kaydedici">
         <activity android:name=".KayitActivity" android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
@@ -13,6 +14,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Guvenli ekran (FLAG_SECURE) taklidi: banka / film uygulamalari gibi; ekran yakalamada siyah gorunur -->
+        <activity android:name=".GuvenliActivity" android:exported="true" />
+        <!-- Baska uygulamanin ust katmani: ekrani turuncuya boyayan mavi isik filtresi + sohbet balonu taklidi -->
+        <service android:name=".FiltreServisi" android:exported="true" />
         <service android:name=".KayitServisi" android:exported="false" android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

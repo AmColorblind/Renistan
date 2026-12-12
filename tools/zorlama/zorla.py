@@ -692,7 +692,7 @@ def z6_gercek_hayat(w, h):
     check('Z6b sistem ekran kaydi sirasinda etiketler surdu', es is None or es >= 3, 'etiket=%s' % es)
     temiz('Z6b')
     # Z6c: ekran goruntusu tusu
-    adim_z6 = lambda et, komutlar, bek: _z6_adim(et, komutlar, bek)  # noqa: E731
+    adim_z6 = lambda et, komutlar, bek, eb=True: _z6_adim(et, komutlar, bek, eb)  # noqa: E731
     adim_z6('Z6c ekran goruntusu tusu', ['input keyevent 120'], 5)
     # Z6d: bildirim perdesi acik
     adim_z6('Z6d bildirim perdesi acik', ['cmd statusbar expand-notifications'], 4)
@@ -701,10 +701,45 @@ def z6_gercek_hayat(w, h):
     # Z6e: pil tasarrufu
     adim_z6('Z6e pil tasarrufu acik', ['dumpsys battery unplug', 'settings put global low_power 1'], 8)
     adim_z6('Z6e pil tasarrufu kapali', ['settings put global low_power 0', 'dumpsys battery reset'], 5)
+    if os.path.exists(APK_KAYDEDICI):
+        # Z6f: baska uygulamanin ust katmani (mavi isik filtresi gibi tum ekrani turuncuya boyar + sohbet balonu).
+        # Ekran yakalama bu katmani da gorur: renkler kayar mi? Goruntuye bakilir; etiket sayisi yazilir.
+        H.sahne_resim(ad)
+        time.sleep(3)
+        ekran_resmi('z6f_once')
+        sh('appops set %s SYSTEM_ALERT_WINDOW allow' % KAYDEDICI)
+        adim_z6('Z6f baska uygulamanin turuncu filtresi + balon', ['am startservice -n %s/.FiltreServisi' % KAYDEDICI], 8, False)
+        ekran_resmi('z6f_filtre')
+        adim_z6('Z6f filtre kaldirildi', ['am startservice -n %s/.FiltreServisi --ez kapat true' % KAYDEDICI], 6)
+        # Z6g: guvenli ekran (FLAG_SECURE; banka / film uygulamasi gibi): yakalamada siyah. Yanlis etiket (SYH) koyar mi?
+        sh('am start -n %s/.GuvenliActivity' % KAYDEDICI)
+        time.sleep(8)
+        sv = servis_var()
+        ekran_resmi('z6g_guvenli_ekran')
+        c, a = cokme_topla('Z6g')
+        log('  [z6] Z6g guvenli ekran: servis=%s cokme=%d donma=%d (goruntuye bak: siyah alana etiket var mi)' % (sv, c, a))
+        check('Z6g guvenli ekran: cokme/donma yok', c == 0 and a == 0)
+        sh('input keyevent 4')
+        time.sleep(2)
+        sh('am force-stop %s' % KAYDEDICI)
+    # Z6h: TalkBack (ekran okuyucu) ayni anda acik (telefonda kuruluysa)
+    tb = [l.split(':', 1)[-1].strip() for l in sh('pm list packages talkback').splitlines() if 'talkback' in l]
+    if tb:
+        sv_list = sh('dumpsys package %s | grep -i "TalkBackService" | head -1' % tb[0])
+        log('  [bilgi] Z6h TalkBack paketi: %s %s' % (tb[0], sv_list.strip()[:120]))
+        eski = sh('settings get secure enabled_accessibility_services').strip()
+        tbs = '%s/com.google.android.marvin.talkback.TalkBackService' % tb[0]
+        yeni_deger = tbs if eski in ('', 'null') else eski + ':' + tbs
+        adim_z6('Z6h TalkBack acik', ['settings put secure enabled_accessibility_services %s' % yeni_deger,
+                                     'settings put secure accessibility_enabled 1'], 8)
+        ekran_resmi('z6h_talkback')
+        adim_z6('Z6h TalkBack kapali', ['settings put secure enabled_accessibility_services %s' % (eski if eski not in ('', 'null') else 'null')], 5)
+    else:
+        log('  [bilgi] Z6h TalkBack bu emulatorde kurulu degil, atlandi')
     sh('am force-stop %s' % ZPKG)
 
 
-def _z6_adim(etiket, komutlar, bekle):
+def _z6_adim(etiket, komutlar, bekle, etiket_bak=True):
     for c in komutlar:
         sh(c)
     time.sleep(bekle)
@@ -713,7 +748,10 @@ def _z6_adim(etiket, komutlar, bekle):
     c, a = cokme_topla(etiket)
     log('  [z6] %-30s servis=%s etiket=%s cokme=%d donma=%d' % (etiket, sv, es, c, a))
     check('%s: cokme/donma yok' % etiket, c == 0 and a == 0)
-    check('%s: etiketler surdu' % etiket, sv and (es is None or es >= 3), 'servis=%s etiket=%s' % (sv, es))
+    if etiket_bak:
+        check('%s: etiketler surdu' % etiket, sv and (es is None or es >= 3), 'servis=%s etiket=%s' % (sv, es))
+    else:
+        check('%s: servis surdu' % etiket, sv, 'etiket sayimi anlamsiz (tum ekran degisti)')
 
 
 def z4_buyuk_yazi(w, h):
