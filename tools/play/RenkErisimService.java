@@ -222,6 +222,10 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
     /** Donanim tamponunu tam ekran olceginde capW x capH tuvale yerlestirir (pencere disi siyah) ve gonderir. */
     private void deliver(ScreenshotResult res, Rect win, boolean clean, int capW, int capH, int realW, int realH,
                          ErisimKoprusu.Sink sink, ErisimKoprusu.Extra ex) {
+        if (Build.VERSION.SDK_INT < 30) { // yalniz Android 11+ yollarindan cagrilir; Lint NewApi (12 Aralik) icin acik koruma
+            sink.onFrame(null, false, 0, 0, 0, 0, "eski android", ex);
+            return;
+        }
         HardwareBuffer hb = null;
         Bitmap hw = null;
         Bitmap sw = null;

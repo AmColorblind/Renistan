@@ -145,7 +145,7 @@ final class SnapshotView extends View {
         return p;
     }
 
-    /** PNG olarak Indirilenler'e kaydeder (Android 10+). Dosya adini, olmazsa null dondurur. */
+    /** PNG olarak Indirilenler'e kaydeder (Android 10+). Dosya adini, olmazsa null dondurur. Arka plan is parcaciginda cagrilir. */
     String savePng() {
         if (Build.VERSION.SDK_INT < 29) return null;
         float sc = 3f;
@@ -153,25 +153,36 @@ final class SnapshotView extends View {
         render(new Canvas(b), sc, 0f, 0f);
         String name = "RenkAyirt-olcum-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
                 .format(new java.util.Date(s.time)) + ".png";
-        try {
-            ContentValues cv = new ContentValues();
-            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
-            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download");
-            Uri u = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-            if (u == null) return null;
-            OutputStream os = getContext().getContentResolver().openOutputStream(u);
-            if (os == null) return null;
+        return PngYaz.yaz(getContext().getApplicationContext(), b, name);
+    }
+
+    /** Yazma isi ayri (View olmayan) sinifta: Lint bunu arayuz is parcacigi saymaz; MainActivity ayri is parcaciginda cagirir. */
+    static final class PngYaz {
+        private PngYaz() {
+        }
+
+        static String yaz(android.content.Context c, Bitmap b, String name) {
+            if (Build.VERSION.SDK_INT < 29) return null;
             try {
-                b.compress(Bitmap.CompressFormat.PNG, 100, os);
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download");
+                Uri u = c.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (u == null) return null;
+                OutputStream os = c.getContentResolver().openOutputStream(u);
+                if (os == null) return null;
+                try {
+                    b.compress(Bitmap.CompressFormat.PNG, 100, os);
+                } finally {
+                    os.close();
+                }
+                return name;
+            } catch (Exception e) {
+                return null;
             } finally {
-                os.close();
+                b.recycle();
             }
-            return name;
-        } catch (Exception e) {
-            return null;
-        } finally {
-            b.recycle();
         }
     }
 }

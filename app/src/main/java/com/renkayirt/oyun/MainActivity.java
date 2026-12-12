@@ -287,12 +287,26 @@ public class MainActivity extends Activity {
         save.setText(t("İndirilenler'e kaydet", "Save to Downloads"));
         save.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void onClick(View v) {
-                String n = sv.savePng();
-                Toast.makeText(MainActivity.this, n != null
-                                ? t("Kaydedildi: İndirilenler/", "Saved: Downloads/") + n
-                                : t("Kaydedilemedi (Android 10 ve üstü gerekir)", "Could not save (needs Android 10 or newer)"),
-                        Toast.LENGTH_LONG).show();
+            public void onClick(final View v) {
+                // PNG sikistirma arayuz is parcaciginda yapilmaz (Lint WrongThread, 12 Aralik): eski / yavas telefonda
+                // ekran donar. Kayit bitene kadar dugme kapali (ust uste basinca iki dosya olmasin).
+                v.setEnabled(false);
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final String n = sv.savePng();
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                v.setEnabled(true);
+                                Toast.makeText(MainActivity.this, n != null
+                                                ? t("Kaydedildi: İndirilenler/", "Saved: Downloads/") + n
+                                                : t("Kaydedilemedi (Android 10 ve üstü gerekir)", "Could not save (needs Android 10 or newer)"),
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                }, "renkayirt-kaydet").start();
             }
         });
         Button close = new Button(this);

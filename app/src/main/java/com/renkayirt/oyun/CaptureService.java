@@ -1762,6 +1762,26 @@ public class CaptureService extends Service implements NisanView.Host {
         FloatButton(CaptureService s) {
             super(s);
             svc = s;
+            // Ekran okuyucu (TalkBack) / Anahtar erisimi: dugme dokunusla degil "tikla" ile calisir (Lint
+            // ClickableViewAccessibility, 12 Aralik). Iki kez dokun = ac/kapa, iki kez dokunup tut = ayarlar.
+            setClickable(true);
+            setLongClickable(true);
+            setContentDescription(Dil.t("RenkAyırt etiketleri: aç / kapat. Uzun basınca ayarlar.",
+                    "RenkAyirt labels: on / off. Long press for settings."));
+        }
+
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            svc.toggle();
+            return true;
+        }
+
+        @Override
+        public boolean performLongClick() {
+            super.performLongClick();
+            svc.openSettings();
+            return true;
         }
 
         @Override
@@ -1850,8 +1870,8 @@ public class CaptureService extends Service implements NisanView.Host {
                 }
                 case MotionEvent.ACTION_UP:
                     if (!dragging) {
-                        if (SystemClock.uptimeMillis() - downTime > 700) svc.openSettings();
-                        else svc.toggle();
+                        if (SystemClock.uptimeMillis() - downTime > 700) performLongClick();
+                        else performClick();
                     }
                     return true;
                 default:
