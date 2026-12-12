@@ -917,15 +917,23 @@ public class MainActivity extends Activity {
             }
         });
         new Info(root, t("Yalnız sana karışan renklere etiket konur.", "Only the colors you mix up get a label."),
-                t("Listeden karıştırdığın renkleri işaretle ve kutuyu aç: ekranda yalnız o renklere etiket (ya da desen) "
+                Ozellik.HAZIR_SECIM
+                        ? t("Listeden karıştırdığın renkleri işaretle ve kutuyu aç: ekranda yalnız o renklere etiket (ya da desen) "
                                 + "konur, diğerleri boş kalır. \"Kırmızı-yeşil\" hazır seçimi bu tür renk körlüğünde en sık karışan "
                                 + "renkleri seçer (turuncu, somon, kırmızı, çam, yeşil, limon, kahverengi, nane, gül, zeytin). "
                                 + "Renk avcısı da açıksa ikisine birden uyan renkler gösterilir.",
                         "Mark the colors you mix up and turn on the box: only those colors get a label (or pattern), "
                                 + "the others stay empty. The \"Red-green\" preset picks the colors most often mixed up with "
                                 + "this kind of color blindness (orange, salmon, red, forest, green, lime, brown, mint, rose, olive). "
-                                + "With Color hunter also on, colors that fit both are shown."));
-        if (Ozellik.MAVI_SARI_HAZIR) new Info(root, HazirSecim.kisa(), HazirSecim.uzun()); // Mavi-sari hazir secimi
+                                + "With Color hunter also on, colors that fit both are shown.")
+                        : t("\"Renkleri seç\"e dokun, listede her rengin yanındaki kutudan karıştırdığın renkleri işaretle, "
+                                + "Tamam de. Ekranda yalnız o renklere etiket (ya da desen) konur, diğerleri boş kalır; yukarıdaki "
+                                + "kutu kendiliğinden açılır. Hiç renk seçmezsen ya da \"Temizle\" dersen bütün renkler yine "
+                                + "etiketlenir. Renk avcısı da açıksa ikisine birden uyan renkler gösterilir.",
+                        "Tap \"Choose colors\", tick the colors you mix up in the list and press OK. Only those colors get "
+                                + "a label (or pattern); the box above turns on by itself. With no color chosen, or after "
+                                + "\"Clear\", all colors are labeled again. With Color hunter also on, colors that fit both are shown."));
+        if (Ozellik.HAZIR_SECIM && Ozellik.MAVI_SARI_HAZIR) new Info(root, HazirSecim.kisa(), HazirSecim.uzun()); // Mavi-sari hazir secimi
 
         // Bozuk sanilmasin: hangi renkler neden etiketlenmez (7 Aralik, Hasan)
         new Info(root, t("Bazı renkler neden etiketlenmez?", "Why are some colors not labeled?"),
@@ -1368,11 +1376,16 @@ public class MainActivity extends Activity {
                     public void onClick(android.content.DialogInterface d, int w) {
                         long mm = 0L;
                         for (int k = 0; k < cls.length; k++) if (on[k]) mm |= 1L << cls[k];
-                        prefs.edit().putLong("karisik", mm).apply();
+                        // 12 Aralik (Hasan: "tum renklerin yanina kutu koy, insanlar kendileri secsin"): renk secip Tamam
+                        // deyince suzgec kendiliginden acilir, hic renk secilmezse kapanir (ayrica kutuyu acmak gerekmez).
+                        boolean eski = prefs.getBoolean("karisik_on", false);
+                        prefs.edit().putLong("karisik", mm).putBoolean("karisik_on", mm != 0L).apply();
                         btn.setText(confusedText());
+                        if (eski != (mm != 0L)) recreate(); // kutu dogru gorunsun
                     }
                 })
-                .setNeutralButton(Ozellik.MAVI_SARI_HAZIR ? HazirSecim.dugme() : t("Kırmızı-yeşil", "Red-green"),
+                .setNeutralButton(!Ozellik.HAZIR_SECIM ? null
+                                : Ozellik.MAVI_SARI_HAZIR ? HazirSecim.dugme() : t("Kırmızı-yeşil", "Red-green"),
                         new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
@@ -1391,8 +1404,10 @@ public class MainActivity extends Activity {
                 .setNegativeButton(t("Temizle", "Clear"), new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
-                        prefs.edit().putLong("karisik", 0L).apply();
+                        boolean eski = prefs.getBoolean("karisik_on", false);
+                        prefs.edit().putLong("karisik", 0L).putBoolean("karisik_on", false).apply();
                         btn.setText(confusedText());
+                        if (eski) recreate();
                     }
                 })
                 .show();

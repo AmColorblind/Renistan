@@ -10,7 +10,7 @@ Free and open source (GPL-3.0). English and Turkish, follows the phone language.
 
 - **İndir:** GitHub'da **Releases** → **v1.1** → `RenkAyirt-1.1.apk` (normal) ya da `RenkAyirt-Erisim-1.1.apk` (erişilebilirlik). Ayrıntı: `docs/surum-notlari/v1.1.md`.
 - **Normal:** ekran yakalama ile çalışır, erişilebilirlik izni istemez. **Erişim:** Android 11 ve üstünde erişilebilirlik ile çalışır (Android 10 ve altında ekran yakalama ile); Play Protect kurulumda uyarabilir.
-- Yenilikler: Kamera ve Resim modu, Desen (taralı alan), rengi sesli söyleme, Karıştırdığım renkler (hazır: kırmızı-yeşil, mavi-sarı), Otomatik mod, kendi kısaltmalar, ilk açılış tanıtımı, Sorun bildir; Erişim'de uygulamaya göre ayar ve "Bu uygulamada kapalı".
+- Yenilikler: Kamera ve Resim modu, Desen (taralı alan), rengi sesli söyleme, Karıştırdığım renkler (her rengin yanında kutu, kendin seçersin), Otomatik mod, kendi kısaltmalar, ilk açılış tanıtımı, Sorun bildir; Erişim'de uygulamaya göre ayar ve "Bu uygulamada kapalı".
 - Her yeni özellik `app/src/main/java/com/renkayirt/oyun/Ozellik.java` içindeki bir anahtarla kapatılabilir; nasıl kaldırılacağı `docs/OZELLIKLER.md`.
 - Testler: `tools/zorlama` (zorlama: rastgele dokunuş, döndürme, büyük yazı, kilit, uzun koşu, başka uygulamanın ekran kaydı / üst katmanı / güvenli ekran), `tools/ui-test` (arayüz), `tools/offline-test` (telefonsuz), Android Lint, `tools/apk-incele` (teslim edilen APK'nın içi). Gerçek telefon testi isteğe bağlı: `docs/FIREBASE.md`.
 

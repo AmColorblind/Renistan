@@ -30,4 +30,8 @@ final class Ozellik {
 
     /** Normal (erisimsiz) surumde de "Desen" secilebilir; yalniz Kamera ve Resim modunda cizilir (12 Aralik, Hasan). */
     static final boolean DESEN_NORMAL_SURUMDE = true;
+
+    /** Karistirdigim renkler penceresinde hazir secim dugmesi (Kirmizi-yesil, Mavi-sari). 12 Aralik Hasan: "aile olarak
+     *  hazir yapma, tum renklerin yaninda kutu olsun, insanlar kendileri secsin" -> KAPALI. Kod duruyor (HazirSecim.java). */
+    static final boolean HAZIR_SECIM = false;
 }

@@ -126,3 +126,9 @@ Ekran yakalama ile başlatılınca uygulama hangi uygulamada olduğunu bilmez: o
 - **Ne yapar:** Erişimsiz (normal) sürümde de Ayarlar → Simge stili'nde "Desen (taralı alan, kamera ve resimde)" seçilebilir. Kamera ve Resim modunda etiket yerine her renk alanı kendi deseniyle taranır. Oyun ekranında bu sürümde 3 harf kalır (ekran yakalamada desen ölçümü bozar). "Karıştırdığım renkler" açıksa yalnız o renkler taranır.
 - **Anahtar:** `Ozellik.DESEN_NORMAL_SURUMDE`
 - **Silmek için:** `MainActivity.java`'da `desenVar` değişkenini `playB` yap ve `if (!playB && desenVar)` bilgi bloğunu sil; `Ozellik.java`'daki satırı sil.
+
+
+## HAZIR_SECIM — Hazır seçim düğmesi KAPALI (12 Aralık 2026)
+
+- Hasan: "Aile olarak hazır yapma, tüm renklerin yanına kutu koy, insanlar kendileri seçsin." Karıştırdığım renkler penceresinde "Kırmızı-yeşil" / "Mavi-sarı" hazır seçim düğmesi artık yok; 30 rengin her birinin yanında kutu var. Renk seçip **Tamam** deyince süzgeç kendiliğinden açılır, hiç renk seçilmezse ya da **Temizle** denirse kapanır.
+- **Anahtar:** `Ozellik.HAZIR_SECIM` (false). `true` yapılırsa eski düğme geri gelir (`MAVI_SARI_HAZIR` ile birlikte iki seçenekli liste). Kod duruyor: `HazirSecim.java`, `ColorGroups.RED_GREEN`, `ColorGroups.BLUE_YELLOW`.

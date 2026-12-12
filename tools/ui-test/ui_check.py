@@ -677,28 +677,27 @@ def yeni_ozellik_denemesi(w, h):
         if node is not None:
             tap_node(node)
             time.sleep(1.5)
-            rg = [n for n in app_nodes() if n['text'] == 'Kırmızı-yeşil']
-            if not rg:
-                # Ozellik.MAVI_SARI_HAZIR acik: ucuncu dugme "Hazir secim", Kirmizi-yesil onun listesinde
-                hz = [n for n in app_nodes() if n['text'] == 'Hazır seçim']
-                if hz:
-                    tap_node(hz[0])
-                    time.sleep(1.5)
-                    rg = [n for n in app_nodes() if n['text'] == 'Kırmızı-yeşil']
-            check('U13 pencerede "Kirmizi-yesil" dugmesi', bool(rg))
-            if rg:
-                tap_node(rg[0])
+            # 12 Aralik: hazir secim yok (Ozellik.HAZIR_SECIM kapali); renkler listedeki kutulardan tek tek secilir
+            secilen = []
+            for n in app_nodes():
+                if any(n['text'].startswith(k) for k in ('Kırmızı  ', 'Turuncu  ', 'Somon  ', 'Gül  ')):
+                    tap_node(n)
+                    secilen.append(n['text'])
+                    time.sleep(0.4)
+            check('U13 listede renk kutulari (kirmizi/turuncu ailesi)', len(secilen) >= 2, ', '.join(secilen))
+            ok = [n for n in app_nodes() if n['text'] == 'Tamam']
+            if ok:
+                tap_node(ok[0])
                 time.sleep(2)
             p = prefs_now()
-            beklenen = sum(1 << c for c in (3, 4, 5, 10, 11, 12, 15, 19, 22, 24))
-            check('U13 ayar karisik_on=true ve kirmizi-yesil secimi', p.get('karisik_on') == 'true'
-                  and p.get('karisik') == str(beklenen), 'karisik_on=%s karisik=%s' % (p.get('karisik_on'), p.get('karisik')))
+            check('U13 Tamam ile suzgec kendiliginden acildi ve secim kaydedildi', p.get('karisik_on') == 'true'
+                  and p.get('karisik') not in (None, '0'), 'karisik_on=%s karisik=%s' % (p.get('karisik_on'), p.get('karisik')))
         H.sahne_resim(ad)
         time.sleep(15)
         f2 = E.grab()
         E.emit_image('u13_karisik', f2, scale=2)
         nb2 = E.nblobs(E.cellmap(f2, base, mask)) if (f2 is not None and base is not None and f2.shape == base.shape) else None
-        E.log('  [bilgi] U13 etiket (blob): tum renkler=%s, yalniz kirmizi-yesil=%s' % (nb, nb2))
+        E.log('  [bilgi] U13 etiket (blob): tum renkler=%s, yalniz secilenler=%s' % (nb, nb2))
         check('U13 secimle etiket sayisi azaldi', nb is not None and nb2 is not None and nb2 < nb, '%s -> %s' % (nb, nb2))
         check('U13 servis calisiyor', E.service_up())
         crash_free('U13')
@@ -807,35 +806,12 @@ def yenilikler_denemesi(w, h):
         return
     tap_node(node)
     time.sleep(1.5)
-    hz = [n for n in app_nodes() if n['text'] == 'Hazır seçim']
-    if not hz:
-        E.log('  [bilgi] U19 "Hazir secim" dugmesi yok (Ozellik.MAVI_SARI_HAZIR kapali?), atlandi')
-        E.sh('input keyevent 4')
-        time.sleep(1.5)
-        return
-    tap_node(hz[0])
-    time.sleep(1.5)
     ns = app_nodes()
-    check('U19 listede "Kirmizi-yesil" var', any(n['text'] == 'Kırmızı-yeşil' for n in ns))
-    ms = [n for n in ns if n['text'] == 'Mavi-sarı']
-    check('U19 listede "Mavi-sari" var', bool(ms))
-    if ms:
-        tap_node(ms[0])
-        time.sleep(2)
-        p = prefs_now()
-        beklenen = sum(1 << c for c in MAVI_SARI)
-        check('U19 ayar karisik_on=true ve mavi-sari secimi', p.get('karisik_on') == 'true'
-              and p.get('karisik') == str(beklenen), 'karisik_on=%s karisik=%s' % (p.get('karisik_on'), p.get('karisik')))
-        bt = find_visible(w, h, lambda t: t.startswith('Renkleri seç ('))
-        check('U19 dugme "13 secili" yaziyor', bt is not None and bt['text'] == 'Renkleri seç (13 seçili)',
-              None if bt is None else bt['text'])
-    check('U19 uygulama calisiyor', alive())
-    crash_free('U19')
-    # geri al: kutuyu kapat (sonraki denemeler tum renkleri bekler)
-    node = find_visible(w, h, lambda t: t.startswith('Yalnız seçtiğim renkleri göster'))
-    if node is not None and node['checked']:
-        tap_node(node)
-    check('U19 kutu kapatildi', prefs_now().get('karisik_on') != 'true')
+    yok = not any(n['text'] in ('Hazır seçim', 'Kırmızı-yeşil', 'Mavi-sarı') for n in ns)
+    check('U19 hazir secim dugmesi yok (Hasan: herkes kendi secer)', yok)
+    check('U19 pencerede Temizle ve Tamam var', any(n['text'] == 'Temizle' for n in ns) and any(n['text'] == 'Tamam' for n in ns))
+    E.sh('input keyevent 4')
+    time.sleep(1.5)
 
 
 def _kapali_denemesi(w, h, ad, base, mask):
