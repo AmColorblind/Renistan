@@ -98,6 +98,14 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
     }
 
     private void shoot(final int capW, final int capH, final int realW, final int realH, final ErisimKoprusu.Sink sink) {
+        if (Ozellik.UYGULAMAYA_GORE_KAPALI && UygulamaKapali.yalnizPaket) {
+            // "Kapali" uygulama (UygulamaKapali.java): ekran goruntusu alma, yalniz on plandaki uygulamanin adini ver
+            AccessibilityWindowInfo w = topAppWindow();
+            ErisimKoprusu.Extra ex = w != null ? extraOf(w, capW / (float) realW, capH / (float) realH)
+                    : new ErisimKoprusu.Extra();
+            sink.onFrame(null, false, 0, 0, 0, 0, "kapali uygulama", ex);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 34) {
             AccessibilityWindowInfo target = topAppWindow();
             if (target != null) {

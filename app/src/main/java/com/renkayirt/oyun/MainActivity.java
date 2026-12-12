@@ -551,6 +551,10 @@ public class MainActivity extends Activity {
                 String[] opts = {t("Genel ayar (aşağıdaki Mod)", "General setting (Mode below)"), t("Basit", "Simple"),
                         t("Karmaşık", "Complex"), t("Otomatik", "Automatic")};
                 int cur = prefs.contains(key) ? 1 + Math.max(0, Math.min(2, prefs.getInt(key, 0))) : 0;
+                if (Ozellik.UYGULAMAYA_GORE_KAPALI) { // UygulamaKapali.java: 5. secenek "Kapali" (ayri anahtar kapali@paket)
+                    opts = new String[]{opts[0], opts[1], opts[2], opts[3], UygulamaKapali.secenek()};
+                    if (UygulamaKapali.kapali(prefs, sonUyg)) cur = 4;
+                }
                 for (int i = 0; i < opts.length; i++) {
                     RadioButton rb = new RadioButton(this);
                     rb.setText(opts[i]);
@@ -563,11 +567,16 @@ public class MainActivity extends Activity {
                     @Override
                     public void onCheckedChanged(RadioGroup group, int id) {
                         int i = id - 700;
+                        if (Ozellik.UYGULAMAYA_GORE_KAPALI) { // Kapali: mod@ degismez (ozellik kalkarsa onceki mod doner)
+                            UygulamaKapali.ayarla(prefs, sonUyg, i == 4);
+                            if (i == 4) return;
+                        }
                         if (i == 0) prefs.edit().remove(key).apply();
                         else prefs.edit().putInt(key, i - 1).apply();
                     }
                 });
                 perApp.addView(g);
+                if (Ozellik.UYGULAMAYA_GORE_KAPALI) note(perApp, UygulamaKapali.not());
                 new Info(perApp, t("Uygulama değişince mod kendiliğinden değişir.", "The mode changes by itself when you switch apps."),
                         t("Erişilebilirlik ile çalışırken uygulama hangi uygulamada olduğunu bilir. Burada son kullandığın "
                                         + "uygulama için Basit ya da Karmaşık seçersen, o uygulamaya her dönüşünde bu mod kullanılır "
