@@ -28,6 +28,8 @@ jobs:
       apiler: ${{ steps.matris.outputs.apiler }}
       apkler: ${{ steps.matris.outputs.apkler }}
       v10ref: ${{ steps.matris.outputs.v10ref }}
+      fazlar: ${{ steps.matris.outputs.fazlar }}
+      tekrar: ${{ steps.matris.outputs.tekrar }}
     steps:
       - uses: actions/checkout@v4
       # Hangi Android surumleri / APK'lar: elle baslatinca girdiler, push'ta tools/zorlama/matris.json
@@ -42,6 +44,8 @@ jobs:
           print('apiler=' + (os.environ.get('GA') or json.dumps(m['apiler'])))
           print('apkler=' + (os.environ.get('GK') or json.dumps(m['apkler'])))
           print('v10ref=' + m.get('v10_ref', 'main'))
+          print('fazlar=' + ','.join(m.get('fazlar', [])))
+          print('tekrar=' + str(m.get('z6a_tekrar', 1)))
           EOF
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -122,6 +126,8 @@ jobs:
           ZAPK: /tmp/apks/${{ matrix.apk }}.apk
           ZPKG: ${{ matrix.apk == 'erisim' && 'com.renkayirt.oyun.erisim' || 'com.renkayirt.oyun' }}
           ZAD: ${{ matrix.apk }}
+          ZFAZ: ${{ needs.derle.outputs.fazlar }}
+          ZZ6A_TEKRAR: ${{ needs.derle.outputs.tekrar }}
           ZSURE: ${{ matrix.api == 34 && '10' || '6' }}
           BOYUT: '720x1560'
           YOGUNLUK: '320'

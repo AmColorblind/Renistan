@@ -28,6 +28,9 @@ ZAPK = os.environ.get('ZAPK', '/tmp/apks/yeni.apk')
 ZPKG = os.environ.get('ZPKG', 'com.renkayirt.oyun')
 ZAD = os.environ.get('ZAD', 'yeni')
 ZSURE = float(os.environ.get('ZSURE', '6'))
+# Yalniz bazi fazlar (bos: hepsi), ornek "z6" ya da "z1,z6". matris.json "fazlar".
+ZFAZ = [f.strip() for f in os.environ.get('ZFAZ', '').split(',') if f.strip()]
+ZZ6A_TEKRAR = max(1, int(os.environ.get('ZZ6A_TEKRAR', '1') or 1))
 APK_KAYDEDICI = os.environ.get('APK_KAYDEDICI', '/tmp/apks/kaydedici.apk')
 BOYUT = os.environ.get('BOYUT', '720x1560')
 YOGUNLUK = int(os.environ.get('YOGUNLUK', '320'))
@@ -622,6 +625,68 @@ def bildirim_var(metin):
     return metin in sh('dumpsys notification --noredact', timeout=60)
 
 
+def z6a_kanit(p0):
+    """Bizim servis neden durdu: surec oldu mu, sistem ne dedi (12 Aralik 7. tur: Erisim'de kaydedici baslayinca
+    servis bildirimsiz durdu)."""
+    p1 = pid()
+    log('  [z6a-kanit] surec once=%s simdi=%s (%s)' % (p0, p1, 'AYNI' if p0 and p0 == p1 else 'DEGISTI/YOK'))
+    out = E.adb('logcat', '-d', '-b', 'main,system,events', '-v', 'time')
+    ad = ZPKG.split('.')[-1]
+    desen = re.compile(r'(%s|CaptureService|RenkErisim|lowmemorykiller|am_kill|am_proc_died|am_stop_|'
+                       r'Background start|stopForeground|MediaProjection|Kaydedici)' % re.escape(ZPKG), re.I)
+    sat = [l for l in out.splitlines() if desen.search(l) and 'uiautomator' not in l]
+    for l in sat[-45:]:
+        log('  [z6a-kanit] ' + l[:230])
+    log('  [z6a-kanit] (%d satir, paket kisa adi %s)' % (len(sat), ad))
+
+
+def _z6a(w, h, yol):
+    """Z6a: baska uygulama ekran kaydina baslar (kaydedici, MediaProjection)."""
+    if not os.path.exists(APK_KAYDEDICI):
+        return
+    E.adb('logcat', '-c', '-b', 'main,system,events')
+    p0 = pid()
+    sh('appops set %s PROJECT_MEDIA allow' % KAYDEDICI)
+    sh('pm grant %s android.permission.POST_NOTIFICATIONS' % KAYDEDICI)
+    sh('am start -n %s/.KayitActivity' % KAYDEDICI)
+    time.sleep(2)
+    kb = izin_penceresi(kaydedici_calisiyor)
+    time.sleep(8)
+    sv = servis_var()
+    if not sv:
+        z6a_kanit(p0)
+    es = etiket_sayisi() if sv else None
+    bild = bildirim_var('Ekran yakalama durdu') or bildirim_var('Screen capture stopped')
+    lc = E.adb('logcat', '-d', '-s', 'Kaydedici:I')
+    log('  [z6a] kaydedici basladi=%s calisiyor=%s | bizim servis=%s etiket=%s | "durdu" bildirimi=%s'
+        % (kb, kaydedici_calisiyor(), sv, es, bild))
+    log('  [z6a] kaydedici gunlugu: %s' % ' | '.join(l[-60:] for l in lc.splitlines() if 'Kaydedici' in l)[:600])
+    kaydedici_karesi('z6a_kayittaki_goruntu')
+    ekran_resmi('z6a_ekran')
+    R.append(('Z6a kayit basladi; bizim servis=%s etiket=%s bildirim=%s' % (sv, es, bild), True, ''))
+    if yol == 'erisim':
+        # Erisim yolunda ekran yansitma yok: baska uygulamanin kaydi bizi durdurmamali
+        check('Z6a Erisim: baska uygulama kayda baslayinca servis surdu', sv)
+    elif not sv:
+        check('Z6a yakalama durunca "yeniden baslat" bildirimi cikti', bild)
+    temiz('Z6a')
+    # Kayit surerken RenkAyirt'i yeniden baslat: kayit durur mu?
+    if not sv:
+        E.adb('logcat', '-c')
+        yol2 = servis_baslat(w, h)
+        time.sleep(6)
+        lc = E.adb('logcat', '-d', '-s', 'Kaydedici:I')
+        durdu = 'KAYIT DURDU' in lc
+        es2 = etiket_sayisi() if servis_var() else None
+        log('  [z6a] kayit surerken RenkAyirt yeniden: yol=%s etiket=%s | kaydedici durdu=%s calisiyor=%s'
+            % (yol2, es2, durdu, kaydedici_calisiyor()))
+        R.append(('Z6a kayit surerken RenkAyirt baslatildi: kaydedici durdu=%s' % durdu, True, ''))
+        temiz('Z6a yeniden')
+    sh('am start -n %s/.KayitActivity --ez durdur true' % KAYDEDICI)
+    time.sleep(3)
+    sh('am force-stop %s' % KAYDEDICI)
+
+
 def z6_gercek_hayat(w, h):
     """Kullanici ayni anda baska bir sey yaparsa (12 Aralik, Hasan: "ekran kaydi yaparken nasil davraniyor"):
     Z6a baska uygulamanin ekran kaydi (kaydedici taklidi, MediaProjection), Z6b sistem ekran kaydi (screenrecord),
@@ -641,43 +706,13 @@ def z6_gercek_hayat(w, h):
         return
     es0 = etiket_sayisi()
     log('  [z6] baslangic etiket=%s yol=%s' % (es0, yol))
-    E.adb('logcat', '-c')
-    # Z6a: baska uygulama ekran kaydina baslar
-    if os.path.exists(APK_KAYDEDICI):
-        sh('appops set %s PROJECT_MEDIA allow' % KAYDEDICI)
-        sh('pm grant %s android.permission.POST_NOTIFICATIONS' % KAYDEDICI)
-        sh('am start -n %s/.KayitActivity' % KAYDEDICI)
-        time.sleep(2)
-        kb = izin_penceresi(kaydedici_calisiyor)
-        time.sleep(8)
-        sv = servis_var()
-        es = etiket_sayisi() if sv else None
-        bild = bildirim_var('Ekran yakalama durdu') or bildirim_var('Screen capture stopped')
-        lc = E.adb('logcat', '-d', '-s', 'Kaydedici:I')
-        log('  [z6a] kaydedici basladi=%s calisiyor=%s | bizim servis=%s etiket=%s | "durdu" bildirimi=%s'
-            % (kb, kaydedici_calisiyor(), sv, es, bild))
-        log('  [z6a] kaydedici gunlugu: %s' % ' | '.join(l[-60:] for l in lc.splitlines() if 'Kaydedici' in l)[:600])
-        kaydedici_karesi('z6a_kayittaki_goruntu')
-        ekran_resmi('z6a_ekran')
-        R.append(('Z6a kayit basladi; bizim servis=%s etiket=%s bildirim=%s' % (sv, es, bild), True, ''))
-        if not sv:
-            check('Z6a yakalama durunca "yeniden baslat" bildirimi cikti', bild)
-        temiz('Z6a')
-        # Kayit surerken RenkAyirt'i yeniden baslat: kayit durur mu?
-        if not sv:
-            E.adb('logcat', '-c')
-            yol2 = servis_baslat(w, h)
-            time.sleep(6)
-            lc = E.adb('logcat', '-d', '-s', 'Kaydedici:I')
-            durdu = 'KAYIT DURDU' in lc
-            es2 = etiket_sayisi() if servis_var() else None
-            log('  [z6a] kayit surerken RenkAyirt yeniden: yol=%s etiket=%s | kaydedici durdu=%s calisiyor=%s'
-                % (yol2, es2, durdu, kaydedici_calisiyor()))
-            R.append(('Z6a kayit surerken RenkAyirt baslatildi: kaydedici durdu=%s' % durdu, True, ''))
-            temiz('Z6a yeniden')
-        sh('am start -n %s/.KayitActivity --ez durdur true' % KAYDEDICI)
-        time.sleep(3)
-        sh('am force-stop %s' % KAYDEDICI)
+    for tur in range(ZZ6A_TEKRAR):
+        if tur > 0:
+            if not servis_var():
+                servis_baslat(w, h)
+                time.sleep(3)
+            log('  [z6a] tekrar %d/%d' % (tur + 1, ZZ6A_TEKRAR))
+        _z6a(w, h, yol)
     # sonraki adimlar icin bizim servis acik olsun
     if not servis_var():
         servis_baslat(w, h)
@@ -917,6 +952,9 @@ def main():
     kur()
     E.adb('logcat', '-c', '-b', 'crash')
     for faz in (z1_ilk_acilis, z2_monkey, z3_iskence, z6_gercek_hayat, z4_buyuk_yazi, z5_hepsi):
+        if ZFAZ and not any(faz.__name__.startswith(f) for f in ZFAZ):
+            log('  [bilgi] %s atlandi (ZFAZ=%s)' % (faz.__name__, ','.join(ZFAZ)))
+            continue
         try:
             faz(w, h)
         except Exception:  # noqa

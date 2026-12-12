@@ -1719,8 +1719,28 @@ public class CaptureService extends Service implements NisanView.Host {
             virtualDisplay = null;
         }
         if (reader != null) {
-            reader.close();
+            // Kapatma tarama ipliginde (bg): o an bir kare okunuyorsa once o biter. Ana iplikte kapatinca kare bellegi
+            // okunurken serbest kaliyordu -> yerel cokme (SIGSEGV memcpy, Android 14 emulator, baska uygulama ekran
+            // kaydini baslatinca; zorlama 7. tur Z6a, 12 Aralik).
+            final ImageReader rd = reader;
             reader = null;
+            Runnable kapat = new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        rd.close();
+                    } catch (Exception e) {
+                        // yoksay
+                    }
+                }
+            };
+            boolean sirada = false;
+            try {
+                if (bg != null && thread != null && thread.isAlive()) sirada = bg.post(kapat);
+            } catch (Exception e) {
+                sirada = false;
+            }
+            if (!sirada) kapat.run();
         }
         if (projection != null) {
             try {
