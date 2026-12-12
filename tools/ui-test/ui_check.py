@@ -113,7 +113,7 @@ def sig_of(ns):
     return tuple((n['text'], n['bounds']) for n in ns if n['text'])
 
 
-def walk(w, h, on_nodes, max_steps=18):
+def walk(w, h, on_nodes, max_steps=30):  # 12 Aralik: yeni dugmelerle sayfa uzadi, 18 adim gelistirici kartina yetmedi (U6 zip)
     """En uste cikar, yavas yavas asagi kaydirir; her adimda on_nodes(app_nodes) cagirir (True donerse durur ve True doner).
     Sayfa sona varinca (iki dokum ust uste ayni) biter, False doner."""
     scroll_top(w, h)
