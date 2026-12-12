@@ -631,11 +631,11 @@ def sahne_fd():
     return int(v) if v.isdigit() else None
 
 
-def z5_uzun_kosu(w, h, tasarruf=None, sure=None, etiket='Z5', simge_kapali=False):
+def z5_uzun_kosu(w, h, tasarruf=None, sure=None, etiket='Z5', simge_kapali=False, ekstra=''):
     sure = ZSURE if sure is None else sure
-    log('\n########## %s: UZUN KOSU (%.0f dk, tasarruf=%s) ##########' % (etiket, sure, tasarruf))
+    log('\n########## %s: UZUN KOSU (%.0f dk, tasarruf=%s %s) ##########' % (etiket, sure, tasarruf, ekstra.strip()))
     sh('am force-stop %s' % ZPKG)
-    ayar_yaz('' if tasarruf is None else '    <boolean name="tasarruf" value="%s" />\n' % ('true' if tasarruf else 'false'))
+    ayar_yaz(ekstra + ('' if tasarruf is None else '    <boolean name="tasarruf" value="%s" />\n' % ('true' if tasarruf else 'false')))
     ad = H.asset_adi(1, w, h)
     H.sahne_resim(ad, move=True)
     time.sleep(3)
@@ -703,7 +703,11 @@ def z5_hepsi(w, h):
     fa = z5_uzun_kosu(w, h)
     # Dosya tanitici birikiyorsa: guc tasarrufu (her karede sanal ekrani ayir/bagla) mi sebep? Kapali ve acik karsilastir.
     if fa is not None and fa >= 30 and not erisim_mi():
-        z5_uzun_kosu(w, h, tasarruf=False, sure=3, etiket='Z5b')
+        # FdBekcisi dusuk esikle: katman yenilenince tanitici sayisi geri dusuyor mu (sizinti pencereye mi bagli)
+        E.adb('logcat', '-c')
+        z5_uzun_kosu(w, h, sure=4, etiket='Z5b', ekstra='    <int name="fd_esik" value="250" />\n')
+        yen = [l for l in E.adb('logcat', '-d', '-s', 'RenkAyirt:I').splitlines() if 'FdBekcisi' in l]
+        log('  [bilgi] Z5b FdBekcisi yenilemeleri (%d): %s' % (len(yen), ' | '.join(l[-60:] for l in yen[:8])))
         z5_uzun_kosu(w, h, sure=3, etiket='Z5c', simge_kapali=True)
 
 

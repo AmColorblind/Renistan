@@ -120,3 +120,9 @@ Ekran yakalama ile başlatılınca uygulama hangi uygulamada olduğunu bilmez: o
 - **Ne yapar:** Android 15 (QPR1) ve Android 16, telefon kilitlenince ekran yakalamayı kendisi durdurur. Eskiden RenkAyırt sessizce kapanıyordu, kullanıcı neden etiket gelmediğini anlamıyordu. Şimdi sessiz bir bildirim kalır: "Ekran yakalama durdu … Yeniden başlatmak için dokun." Dokununca ayar ekranı açılır ve ekran yakalama izni hemen sorulur (yalnız "Şimdi başlat" demek yeter).
 - **Anahtar:** `Ozellik.KILITTE_YENIDEN_BASLAT`
 - **Silmek için:** `KilitBildirimi.java` dosyasını sil; `CaptureService.java` içinde `KilitBildirimi` geçen 3 satırı, `MainActivity.java` içinde `onResume` sonundaki "bildirimden gelindi" bloğunu ve `onNewIntent` metodunu sil; `Ozellik.java`'daki satırı sil.
+
+## FD_BEKCISI — Dosya tanıtıcı bekçisi (12 Aralık 2026)
+
+- **Ne yapar:** Zorlama testinde Android 16 emülatöründe etiket katmanı çizildikçe uygulamanın açık "dosya tanıtıcı" sayısı durmadan arttı (simgeler kapalıyken artmadı; Android 8–15'te hiç artmadı). Telefonda olup olmadığı bilinmiyor. Sınıra ulaşırsa uygulama çöker. Bekçi her 15 saniyede bir sayar; başlangıçtan 1500 fazla olunca etiket katmanı penceresini kaldırıp yeniden kurar (etiketler korunur, yüzen düğme üstte kalır). Sızıntı yoksa hiç çalışmaz.
+- **Anahtar:** `Ozellik.FD_BEKCISI` (eşik ayarı `fd_esik`, yalnız test için)
+- **Silmek için:** `FdBekcisi.java`'yı sil; `CaptureService.java`'da `fdBekci` alanını, `katmaniYenile()` metodunu ve `statsTick()` içindeki `FD_BEKCISI` bloğunu sil; `OverlayView.java`'da `devral()` metodunu sil; `Ozellik.java`'daki satırı sil.

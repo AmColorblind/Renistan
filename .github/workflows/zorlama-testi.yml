@@ -27,6 +27,7 @@ jobs:
     outputs:
       apiler: ${{ steps.matris.outputs.apiler }}
       apkler: ${{ steps.matris.outputs.apkler }}
+      v10ref: ${{ steps.matris.outputs.v10ref }}
     steps:
       - uses: actions/checkout@v4
       # Hangi Android surumleri / APK'lar: elle baslatinca girdiler, push'ta tools/zorlama/matris.json
@@ -40,11 +41,12 @@ jobs:
           m = json.load(open('tools/zorlama/matris.json'))
           print('apiler=' + (os.environ.get('GA') or json.dumps(m['apiler'])))
           print('apkler=' + (os.environ.get('GK') or json.dumps(m['apkler'])))
+          print('v10ref=' + m.get('v10_ref', 'main'))
           EOF
           cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ steps.matris.outputs.v10ref }}
           path: v10kaynak
       - uses: actions/setup-java@v4
         with:
