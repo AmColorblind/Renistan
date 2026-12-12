@@ -33,6 +33,20 @@ final class OverlayView extends View {
         super(context);
     }
 
+    /** Eski katmanin cizim durumunu devral (FdBekcisi katmani yeniden kurunca etiketler kaybolmasin). */
+    void devral(OverlayView o) {
+        if (o == null) return;
+        scrW = o.scrW;
+        scrH = o.scrH;
+        areas = o.areas;
+        areaCls = o.areaCls;
+        patRegs = o.patRegs;
+        patCls = o.patCls;
+        measure = o.measure;
+        measureRgb = o.measureRgb;
+        update(o.items, o.capW, o.capH, o.style, o.sizeF, o.badge, o.plate);
+    }
+
     /** Gercek ekran boyutu. Olcek bundan alinir; katman boyundan alinmaz (asagiya bak: onDraw). */
     void setScreen(int w, int h) {
         scrW = w;
