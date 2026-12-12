@@ -15,7 +15,7 @@ jobs:
   arayuz:
     name: arayuz
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 70  # 12 Aralik: yeni testlerle 45 dk yetmedi (U20 yarida kesildi)
     steps:
       - uses: actions/checkout@v4
         with:
