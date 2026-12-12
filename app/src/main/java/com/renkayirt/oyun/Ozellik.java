@@ -11,4 +11,8 @@ final class Ozellik {
 
     /** Ayarlar -> Hakkinda -> "Sorun bildir": tarayicida GitHub'da hazir doldurulmus bildirim sayfasi. Dosya: SorunBildir.java */
     static final boolean SORUN_BILDIR = true;
+
+    /** Rengi sesli soyle: kamera, resim ve nisangahta dokunulan yerin renk adi telefonun konusma motoruyla okunur
+     *  (Araclar kartinda "Rengi sesli soyle" kutusu). Dosya: Seslendir.java */
+    static final boolean SESLI_SOYLE = true;
 }

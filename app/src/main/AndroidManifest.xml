@@ -11,6 +11,13 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Rengi sesli soyle (Ozellik.SESLI_SOYLE, Seslendir.java): Android 11+ konusma motorunu gorebilmek icin. Izin degil. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

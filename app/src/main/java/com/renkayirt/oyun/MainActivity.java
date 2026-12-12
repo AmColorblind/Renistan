@@ -681,6 +681,11 @@ public class MainActivity extends Activity {
                                 + "small spots get labels too. The color where you tap is shown at the bottom. \"Save\" saves "
                                 + "the labeled picture to the gallery (Pictures/RenkAyirt), \"Send\" sends it to someone. The "
                                 + "camera screen has the same two buttons. The picture is processed only on the phone."));
+        // Rengi sesli soyle (Ozellik.SESLI_SOYLE, Seslendir.java): kamera, resim, nisangah
+        if (Ozellik.SESLI_SOYLE) {
+            checkBox(root, t("Rengi sesli söyle", "Say the color aloud"), Seslendir.AYAR, true);
+            note(root, Seslendir.aciklama());
+        }
 
         // Dil / Language: telefona gore (varsayilan), Turkce, English. Degisince ekran yeniden kurulur.
         section(root, "Dil / Language");

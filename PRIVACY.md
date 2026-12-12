@@ -15,6 +15,7 @@ RenkAyırt, renk körlüğü olan kişilerin ekrandaki renkleri ayırt etmesine 
 - **Ölçüm görüntüsü:** "İndirilenler'e kaydet" düğmesine basarsanız bir PNG resmi İndirilenler klasörüne yazılır.
 - **Erişilebilirlik izni:** Yalnızca ön plandaki uygulamanın görüntüsünü okuyup renk etiketlerini doğru yere koymak için kullanılır. Ekrandaki metinler okunmaz, kaydedilmez; sizin adınıza hiçbir işlem yapılmaz.
 - **Sorun bildir (isteğe bağlı):** "Sorun bildir" düğmesine basarsanız tarayıcınızda GitHub'ın yeni bildirim sayfası açılır; sayfada uygulama sürümü, Android sürümü ve telefon modeli önceden yazılıdır. Göndermeden önce bunları değiştirebilir ya da silebilirsiniz. Gönderirseniz yazdıklarınız GitHub'da herkese açık görünür. Uygulama kendisi hiçbir şey göndermez.
+- **Rengi sesli söyle (isteğe bağlı):** Açıksa dokunduğunuz rengin adı (ör. "Kırmızı") telefonunuzun kendi konuşma (metin okuma) motoruna verilir ve sesli okunur. Uygulama başka bir şey göndermez, ses kaydetmez, mikrofon kullanmaz.
 - **Reklam, hesap, analiz, takip:** Yok.
 - **Çocuklar:** Uygulama çocuklardan bilerek veri toplamaz (hiç veri toplamaz).
 
@@ -33,6 +34,7 @@ RenkAyırt is a free, open-source (GPL-3.0) app that helps colour blind people t
 - **Measurement view:** If you press "İndirilenler'e kaydet", a PNG image is written to your Downloads folder.
 - **Accessibility permission:** Used only to read the image of the app in the foreground and place colour labels in the right place. Text on the screen is not read or stored; no actions are taken on your behalf.
 - **Report a problem (optional):** If you press "Report a problem", GitHub's new issue page opens in your browser, pre-filled with the app version, Android version and phone model. You can edit or delete these before sending. If you send it, what you wrote is public on GitHub. The app itself sends nothing.
+- **Say the color aloud (optional):** If on, the name of the colour you tap (e.g. "Red") is given to your phone's own text-to-speech engine and read aloud. The app sends nothing else, records no sound and does not use the microphone.
 - **Ads, accounts, analytics, tracking:** None.
 - **Children:** The app does not knowingly collect data from children (it collects no data at all).
 

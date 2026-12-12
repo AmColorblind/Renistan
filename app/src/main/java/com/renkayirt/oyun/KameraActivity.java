@@ -94,6 +94,7 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
     private volatile KareEtiket pd;            // ortak etiketleyici (Karmasik algilayici + yumusatma)
     private final AtomicBoolean busy = new AtomicBoolean();
     private volatile float probeX = 0.5f, probeY = 0.5f; // goruntu icinde oran
+    private Seslendir ses;                     // Ozellik.SESLI_SOYLE: dokunulan rengin adi sesli (null: kapali)
 
     private static String t(String tr, String en) {
         return Dil.t(tr, en);
@@ -105,6 +106,7 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
         prefs = getSharedPreferences("ayar", Context.MODE_PRIVATE);
         Dil.load(prefs);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Ozellik.SESLI_SOYLE) ses = new Seslendir(this);
         pickCamera();
         buildUi();
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -355,6 +357,12 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
             torchBtn.setText(t("Fener", "Torch"));
         }
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Ozellik.SESLI_SOYLE && ses != null) ses.kapat(); // konusma motorunu birak
+        super.onDestroy();
     }
 
     @Override
@@ -687,6 +695,9 @@ public class KameraActivity extends Activity implements TextureView.SurfaceTextu
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
+            if (Ozellik.SESLI_SOYLE && a == MotionEvent.ACTION_UP && ses != null) {
+                ses.nokta(lastPx, capW, capH, probeX, probeY, lightMode); // parmak kalkinca noktadaki rengi soyle
+            }
             if (a != MotionEvent.ACTION_DOWN && a != MotionEvent.ACTION_MOVE) return a == MotionEvent.ACTION_UP;
             if (getWidth() <= 0 || getHeight() <= 0) return true;
             probeX = Math.max(0f, Math.min(1f, e.getX() / getWidth()));
