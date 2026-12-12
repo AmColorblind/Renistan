@@ -727,11 +727,15 @@ public class MainActivity extends Activity {
         RadioGroup styles = new RadioGroup(this);
         // Sekil ve harf stilleri kaldirildi (1 Aralik 2026): kayitli deger 2 = sayi, 3 = 3 harf; eski 0 / 1 -> 3 harf
         boolean playB = ErisimKoprusu.built();
-        String[] styleNames = playB
+        // 12 Aralik (Hasan): Desen normal surumde de secilir; orada yalniz Kamera ve Resim modunda cizilir (ekranda ekran
+        // yakalama kendi cizgimizi gorup olcumu bozar, oyun ekraninda 3 harf kalir). Ozellik.DESEN_NORMAL_SURUMDE
+        boolean desenVar = playB || Ozellik.DESEN_NORMAL_SURUMDE;
+        String[] styleNames = desenVar
                 ? new String[]{t("3 harf (renk kısaltması)", "3 letters (color code)"), t("Sayılar", "Numbers"),
-                t("Desen (taralı alan)", "Pattern (hatched areas)")}
+                playB ? t("Desen (taralı alan)", "Pattern (hatched areas)")
+                        : t("Desen (taralı alan, kamera ve resimde)", "Pattern (hatched areas, camera and picture)")}
                 : new String[]{t("3 harf (renk kısaltması)", "3 letters (color code)"), t("Sayılar", "Numbers")};
-        int[] styleVals = playB
+        int[] styleVals = desenVar
                 ? new int[]{SymbolPainter.STYLE_CODE, SymbolPainter.STYLE_NUMBER, SymbolPainter.STYLE_PATTERN}
                 : new int[]{SymbolPainter.STYLE_CODE, SymbolPainter.STYLE_NUMBER};
         int curStyle = SymbolPainter.normalizeStyle(prefs.getInt("stil", SymbolPainter.STYLE_CODE));
@@ -751,6 +755,23 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(styles);
+        if (!playB && desenVar) {
+            new Info(root, t("Desen: kamera ve resimde taralı alan.", "Pattern: hatched areas in camera and picture."),
+                    t("Desen seçilince Kamera ve Resim modunda etiket yerine her renk alanı kendi deseniyle taranır; alttaki "
+                                    + "renk aralardan görünür. Desenin türü renk ailesini söyler: Kırmızılar / eğik çizgi, "
+                                    + "Turuncular \\ eğik çizgi, Sarılar nokta, Yeşiller dikey çizgi, Turkuazlar çapraz kafes, "
+                                    + "Maviler yatay çizgi, Morlar artı kafes, Pembeler halka, Kahveler zikzak, beyaz-gri-siyah "
+                                    + "kısa tire. Kalınlık açıklığı söyler: açık renk ince ve seyrek, koyu renk kalın ve sık. "
+                                    + "Oyun ekranında bu sürümde 3 harf gösterilir (desen ekran yakalamada ölçümü bozar). "
+                                    + "\"Karıştırdığım renkler\" açıksa yalnız o renkler taranır.",
+                            "With Pattern, in Camera and Picture mode every color area is hatched with its own pattern "
+                                    + "instead of a label; the color still shows between the lines. The kind of pattern tells "
+                                    + "the color family: Reds / lines, Oranges \\ lines, Yellows dots, Greens vertical lines, "
+                                    + "Turquoises cross-hatch, Blues horizontal lines, Purples grid, Pinks rings, Browns zigzag, "
+                                    + "white-gray-black dashes. Thickness tells lightness. On the game screen this version "
+                                    + "shows 3 letters (the pattern would spoil screen-capture measuring). With \"Colors I mix "
+                                    + "up\" on, only those colors are hatched."));
+        }
         if (playB) {
             new Info(root, t("Desen: her renk kendi taramasıyla.", "Pattern: every color gets its own hatching."),
                     t("Desen seçilince etiket yerine her renk alanı kendi deseniyle taranır; alttaki renk aralardan görünür. "

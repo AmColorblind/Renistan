@@ -1,0 +1,43 @@
+name: APK incele
+
+# Teslim edilen APK'lari ACIP icini yazar (tools/apk-incele/incele.py): 1.0.1 = Releases'teki dosya; Normal ve Erisim =
+# ayni commit'in "APK" is akisinin artefaktlari (o is bitene kadar bekler). Sonuc gunlukte 'APK|' satirlari.
+
+on:
+  push:
+    paths:
+      - 'tools/apk-incele/**'
+      - '.github/workflows/apk-incele.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  incele:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: APK'lari indir
+        run: |
+          mkdir -p /tmp/a/v101 /tmp/a/yeni /tmp/a/erisim
+          gh release download v1.0.1 -R "$GITHUB_REPOSITORY" -p '*.apk' -D /tmp/a/v101
+          for i in $(seq 1 60); do
+            R=$(gh run list -R "$GITHUB_REPOSITORY" --workflow build.yml --commit "$GITHUB_SHA" --json databaseId,status,conclusion -q '.[0] | "\(.databaseId) \(.status) \(.conclusion)"')
+            echo "APK isi: $R"
+            case "$R" in *" completed success") break ;; *" completed "*) echo "APK isi basarisiz"; exit 1 ;; esac
+            sleep 30
+          done
+          ID=${R%% *}
+          gh run download "$ID" -R "$GITHUB_REPOSITORY" -n RenkAyirt-APK -D /tmp/a/yeni
+          gh run download "$ID" -R "$GITHUB_REPOSITORY" -n RenkAyirt-Play-APK -D /tmp/a/erisim
+          echo "APK|kaynak| 1.0.1 = Releases v1.0.1; Normal ve Erisim = APK is akisi $ID (commit $GITHUB_SHA)"
+          ls -la /tmp/a/*
+      - name: Incele
+        run: |
+          python3 tools/apk-incele/incele.py v101 /tmp/a/v101/*.apk
+          python3 tools/apk-incele/incele.py yeni /tmp/a/yeni/*.apk v101
+          python3 tools/apk-incele/incele.py erisim /tmp/a/erisim/*.apk yeni

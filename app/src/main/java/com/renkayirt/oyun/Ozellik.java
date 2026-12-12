@@ -29,4 +29,7 @@ final class Ozellik {
 
     /** Acik dosya tanitici birikirse etiket katmanini yeniden kurar (Android 16 emulatorunde gorulen sizintiya onlem). Dosya: FdBekcisi.java */
     static final boolean FD_BEKCISI = true;
+
+    /** Normal (erisimsiz) surumde de "Desen" secilebilir; yalniz Kamera ve Resim modunda cizilir (12 Aralik, Hasan). */
+    static final boolean DESEN_NORMAL_SURUMDE = true;
 }

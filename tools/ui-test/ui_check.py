@@ -920,6 +920,19 @@ def _desen_kamera_resim(w, h):
     E.adb('shell', 'am', 'force-stop', PKG)
 
 
+def desen_normal_denemesi(w, h):
+    """U22: normal (erisimsiz) surumde Desen secenegi var; Resim ve Kamera'da taralı alan (Ozellik.DESEN_NORMAL_SURUMDE)."""
+    E.log('\n########## U22: DESEN NORMAL SURUMDE (kamera ve resim) ##########')
+    _desen_kamera_resim(w, h)
+    E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t.startswith('3 harf (renk kısaltması)'))
+    if node is not None:
+        tap_node(node)  # sonraki denemeler 3 harf bekler
+    check('U22 stil geri 3 harf', prefs_now().get('stil') == '3')
+    E.adb('shell', 'am', 'force-stop', PKG)
+
+
 APK_DENEY = os.environ.get('APK_DENEY', '/tmp/apks/deney.apk')
 DPKG = 'com.renkayirt.oyun.deney'
 
@@ -1139,7 +1152,7 @@ def main():
     E.sh('appops set %s PROJECT_MEDIA allow' % PKG)
     E.adb('logcat', '-c')
     for adim in (ui_denemesi, servis_denemesi, yatay_nisan_denemesi, yeni_ozellik_denemesi, resim_rehber_denemesi,
-                 yenilikler_denemesi, deney_denemesi, play_denemesi):
+                 yenilikler_denemesi, desen_normal_denemesi, deney_denemesi, play_denemesi):
         try:
             adim(w, h)
         except Exception:  # noqa
