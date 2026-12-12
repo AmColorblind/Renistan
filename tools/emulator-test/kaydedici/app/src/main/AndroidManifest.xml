@@ -18,6 +18,8 @@
         <activity android:name=".GuvenliActivity" android:exported="true" />
         <!-- Baska uygulamanin ust katmani: ekrani turuncuya boyayan mavi isik filtresi + sohbet balonu taklidi -->
         <service android:name=".FiltreServisi" android:exported="true" />
+        <activity android:name=".FiltreActivity" android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" />
         <service android:name=".KayitServisi" android:exported="false" android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

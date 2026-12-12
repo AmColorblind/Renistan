@@ -742,10 +742,19 @@ def z6_gercek_hayat(w, h):
         H.sahne_resim(ad)
         time.sleep(3)
         ekran_resmi('z6f_once')
+        f0 = E.grab()
         sh('appops set %s SYSTEM_ALERT_WINDOW allow' % KAYDEDICI)
-        adim_z6('Z6f baska uygulamanin turuncu filtresi + balon', ['am startservice -n %s/.FiltreServisi' % KAYDEDICI], 8, False)
+        adim_z6('Z6f baska uygulamanin turuncu filtresi + balon', ['am start -n %s/.FiltreActivity' % KAYDEDICI], 8, False)
         ekran_resmi('z6f_filtre')
-        adim_z6('Z6f filtre kaldirildi', ['am startservice -n %s/.FiltreServisi --ez kapat true' % KAYDEDICI], 6)
+        f1 = E.grab()
+        try:
+            fark = float(abs(f1.astype('int16') - f0.astype('int16')).mean()) if f0 is not None and f1 is not None \
+                and f0.shape == f1.shape else -1.0
+        except Exception:  # noqa
+            fark = -1.0
+        # filtre gorunmediyse Z6f gecersiz (7. turdaki gibi): testin kendisi bozuk demektir
+        check('Z6f turuncu filtre ekranda gorundu (test gecerli)', fark > 8, 'ortalama fark=%.1f' % fark)
+        adim_z6('Z6f filtre kaldirildi', ['am start -n %s/.FiltreActivity --ez kapat true' % KAYDEDICI], 6)
         # Z6g: guvenli ekran (FLAG_SECURE; banka / film uygulamasi gibi): yakalamada siyah. Yanlis etiket (SYH) koyar mi?
         sh('am start -n %s/.GuvenliActivity' % KAYDEDICI)
         time.sleep(8)
