@@ -871,29 +871,6 @@ public class CaptureService extends Service implements NisanView.Host {
         }
     }
 
-    private final FdBekcisi fdBekci = new FdBekcisi();
-
-    /** FdBekcisi: etiket katmani penceresini kaldirip yeniden ekler, cizim durumunu tasir (ana is parcacigi). */
-    private void katmaniYenile() {
-        if (destroyed || overlay == null || wm == null) return;
-        OverlayView eski = overlay;
-        try {
-            wm.removeViewImmediate(eski);
-        } catch (Exception e) {
-            return;
-        }
-        addOverlay();
-        overlay.devral(eski);
-        if (button != null) { // yuzen dugme yine en ustte kalsin
-            try {
-                wm.removeViewImmediate(button);
-                wm.addView(button, buttonParams);
-            } catch (Exception ignored) {
-            }
-        }
-        android.util.Log.i("RenkAyirt", "FdBekcisi: katman yenilendi (" + fdBekci.yenileme + "), fd=" + FdBekcisi.sayi());
-    }
-
     private void addOverlay() {
         overlay = new OverlayView(this);
         overlay.setScreen(realW, realH); // olcek gercek ekran boyundan (gezinme cubugu aciksa pencere kisa kalir)
@@ -1013,14 +990,6 @@ public class CaptureService extends Service implements NisanView.Host {
         }
         checkRotation(); // dondurme dinleyicisi kacirirsa yedek
         checkLost();
-        if (Ozellik.FD_BEKCISI && fdBekci.bak(now, prefs.getInt("fd_esik", 0))) { // 0 = kapali (varsayilan; etkisi kanitlanmadi)
-            ui.post(new Runnable() {
-                @Override
-                public void run() {
-                    katmaniYenile();
-                }
-            });
-        }
         if (statScans > 0) lastDet = String.format(java.util.Locale.US, "%.1f", statDetNs / 1e6f / statScans);
         String last = "-";
         int lr = stabilizer.lastReason;

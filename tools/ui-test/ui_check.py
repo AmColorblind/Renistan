@@ -834,7 +834,7 @@ def yenilikler_denemesi(w, h):
 
 
 def _kapali_denemesi(w, h, ad, base, mask):
-    """U20 (Play): "Bu uygulama" kartinda "Kapali" (Ozellik.UYGULAMAYA_GORE_KAPALI) secilince sahne uygulamasinda etiket
+    """U20 (Play; 12 Aralik: ayar ekrani artik son uygulama degisince yeniden kurulur): "Bu uygulama" kartinda "Kapali" (Ozellik.UYGULAMAYA_GORE_KAPALI) secilince sahne uygulamasinda etiket
     gelmez; "Genel ayar"a donunce kapali@ anahtari silinir. Son uygulama sahne degilse ya da secenek yoksa atlanir."""
     E.log('\n########## U20: UYGULAMAYA GORE KAPALI (Play) ##########')
     H.sahne_resim(ad)

@@ -706,9 +706,6 @@ def z5_hepsi(w, h):
     fa = z5_uzun_kosu(w, h)
     # Dosya tanitici birikiyorsa: guc tasarrufu (her karede sanal ekrani ayir/bagla) mi sebep? Kapali ve acik karsilastir.
     if fa is not None and fa >= 30 and not erisim_mi():
-        # FdBekcisi dusuk esikle: katman yenilenince tanitici sayisi geri dusuyor mu (sizinti pencereye mi bagli)
-        E.adb('logcat', '-c')
-        z5_uzun_kosu(w, h, sure=5, etiket='Z5b', ekstra='    <int name="fd_esik" value="200" />\n')
         z5_uzun_kosu(w, h, sure=3, etiket='Z5c', simge_kapali=True)
 
 

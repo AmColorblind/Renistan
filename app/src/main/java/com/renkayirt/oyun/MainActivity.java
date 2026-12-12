@@ -39,6 +39,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
 
     private static final int REQ_CAPTURE = 1;
+    private String kurulanSonUyg; // "Bu uygulama" karti hangi uygulama icin kuruldu (onResume'da degistiyse yeniden kur)
     private static final int REQ_NOTIF = 2;
     private SharedPreferences prefs;
     private TextView status;
@@ -556,6 +557,7 @@ public class MainActivity extends Activity {
         perApp.setOrientation(LinearLayout.VERTICAL);
         if (ErisimKoprusu.built()) {
             final String sonUyg = prefs.getString("son_uyg", null);
+            kurulanSonUyg = sonUyg;
             if (sonUyg != null) {
                 String ad = prefs.getString("son_uyg_ad", sonUyg);
                 section(perApp, t("Bu uygulama: ", "This app: ") + ad);
@@ -1457,6 +1459,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Ayar ekrani arka planda acik kalmisken baska uygulamadan (yuzen dugmeye uzun basinca) gelinirse "Bu uygulama"
+        // karti eski uygulamayi gosteriyordu; secimler yanlis uygulamaya yazilirdi (12 Aralik ui-test U20). Yeniden kur.
+        if (ErisimKoprusu.built() && !android.text.TextUtils.equals(prefs.getString("son_uyg", null), kurulanSonUyg)) {
+            recreate();
+            return;
+        }
         status.setText(Settings.canDrawOverlays(this)
                 ? t("Üstte gösterme izni: VAR", "Display over other apps: ALLOWED")
                 : t("Üstte gösterme izni: YOK (1. adımı yap)", "Display over other apps: NOT ALLOWED (do step 1)"));

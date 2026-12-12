@@ -27,8 +27,6 @@ final class Ozellik {
     /** Android 15 QPR1 / 16 ekran kilitlenince ekran yakalamayi durdurur: "Yeniden baslatmak icin dokun" bildirimi. Dosya: KilitBildirimi.java */
     static final boolean KILITTE_YENIDEN_BASLAT = true;
 
-    /** Acik dosya tanitici birikirse etiket katmanini yeniden kurar (Android 16 emulatorunde gorulen sizintiya onlem). Dosya: FdBekcisi.java */
-    static final boolean FD_BEKCISI = true;
 
     /** Normal (erisimsiz) surumde de "Desen" secilebilir; yalniz Kamera ve Resim modunda cizilir (12 Aralik, Hasan). */
     static final boolean DESEN_NORMAL_SURUMDE = true;
