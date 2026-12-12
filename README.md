@@ -6,6 +6,14 @@ Renk körlüğü için: ekrandaki renklerin üstüne 3 harfli renk kısaltması 
 *For colour blindness: an Android app that puts 3-letter colour codes (RED, GRN, BLU...) on the colours of your screen.
 Free and open source (GPL-3.0). English and Turkish, follows the phone language.*
 
+## Sürüm 1.1 (hazırlanıyor) — iki APK
+
+- **İndir:** GitHub'da **Releases** → **v1.1** → `RenkAyirt-1.1.apk` (normal) ya da `RenkAyirt-Erisim-1.1.apk` (erişilebilirlik). Ayrıntı: `docs/surum-notlari/v1.1.md`.
+- **Normal:** ekran yakalama ile çalışır, erişilebilirlik izni istemez. **Erişim:** Android 11 ve üstünde erişilebilirlik ile çalışır (Android 10 ve altında ekran yakalama ile); Play Protect kurulumda uyarabilir.
+- Yenilikler: Kamera ve Resim modu, Desen (taralı alan), rengi sesli söyleme, Karıştırdığım renkler (hazır: kırmızı-yeşil, mavi-sarı), Otomatik mod, kendi kısaltmalar, ilk açılış tanıtımı, Sorun bildir; Erişim'de uygulamaya göre ayar ve "Bu uygulamada kapalı".
+- Her yeni özellik `app/src/main/java/com/renkayirt/oyun/Ozellik.java` içindeki bir anahtarla kapatılabilir; nasıl kaldırılacağı `docs/OZELLIKLER.md`.
+- Testler: `tools/zorlama` (zorlama: rastgele dokunuş, döndürme, büyük yazı, kilit, uzun koşu, başka uygulamanın ekran kaydı / üst katmanı / güvenli ekran), `tools/ui-test` (arayüz), `tools/offline-test` (telefonsuz), Android Lint, `tools/apk-incele` (teslim edilen APK'nın içi). Gerçek telefon testi isteğe bağlı: `docs/FIREBASE.md`.
+
 ## Sürüm 1.0 (8 Aralık 2026) — erişilebilirlik izni gerektirmez
 
 - **İndir:** GitHub'da **Releases** → **v1.0** → `RenkAyirt-1.0.apk`. Eski sürüm kuruluysa önce onu kaldır.
@@ -54,7 +62,7 @@ Free and open source (GPL-3.0). English and Turkish, follows the phone language.
 - Uygulamayı son uygulamalar listesinden kaydırarak kapatırsan servis, simgeler ve ON/OFF düğmesi de kapanır.
 - Simgeler ekranın gerçek boyuna göre çizilir. 3 tuşlu gezinme çubuğu açıkken simge katmanı ekrandan çubuk kadar (≈48 dp) kısa kalır; konum buna göre düzeltilir
   (düzeltilmeseydi etiketler ekranın altına doğru gittikçe daha çok yukarı kayardı). Ölçüm yazısında katman kısaysa `kısa138` gibi bir not görünür.
-- İzinler: ekran yakalama, üstte gösterme, bildirim. Erişilebilirlik servisi ve internet izni yoktur.
+- İzinler (1.0): ekran yakalama, üstte gösterme, bildirim. Erişilebilirlik servisi ve internet izni yoktur. 1.1 normal sürüme kamera izni eklendi (yalnız Kamera modu için); internet izni yine yoktur.
 
 ## Renk adları (30)
 
