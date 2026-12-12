@@ -177,8 +177,9 @@ def karsitlik(a, b, cvd=None):
 
 
 def on_arka(px):
-    """Bir yazi kutusundaki piksellerden (N,3) arka plan (en sik renk) ve yazi rengi (arka plandan en uzak, yeterince
-    sik renk). Kaba ama Google'in TextContrastCheck'ine benzer."""
+    """Bir yazi kutusundaki piksellerden (N,3) arka plan (en sik renk) ve yazi rengi: parlaklikca arka plandan en uzak
+    %8'lik piksellerin ortancasi (ince harfler az piksel tutar; kutuya taşan kart kenari yazi sanilmasin). Kaba ama
+    Google'in TextContrastCheck'ine benzer."""
     import numpy as np
     q = (px // 16).astype(np.int32)
     key = q[:, 0] * 256 + q[:, 1] * 16 + q[:, 2]
@@ -187,9 +188,14 @@ def on_arka(px):
         return None, None
     bgk = vals[int(np.argmax(cnt))]
     bg = px[key == bgk].mean(axis=0)
-    d = np.abs(px.astype(np.int32) - bg.astype(np.int32)).sum(axis=1)
-    uzak = px[d > 90]
-    if len(uzak) < max(6, len(px) // 200):
+    lum = px.astype(np.float32) @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    lbg = float(np.array([0.2126, 0.7152, 0.0722]) @ bg)
+    d = np.abs(lum - lbg)
+    if d.max() < 25:
+        return bg, None
+    esik = np.percentile(d, 92)
+    uzak = px[d >= max(esik, 25)]
+    if len(uzak) < max(6, len(px) // 300):
         return bg, None
     return bg, np.median(uzak, axis=0)
 
