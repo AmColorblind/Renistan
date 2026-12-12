@@ -11,4 +11,16 @@ final class Ozellik {
 
     /** Ayarlar -> Hakkinda -> "Sorun bildir": tarayicida GitHub'da hazir doldurulmus bildirim sayfasi. Dosya: SorunBildir.java */
     static final boolean SORUN_BILDIR = true;
+
+    /** Rengi sesli soyle: kamera, resim ve nisangahta dokunulan yerin renk adi telefonun konusma motoruyla okunur
+     *  (Araclar kartinda "Rengi sesli soyle" kutusu). Dosya: Seslendir.java */
+    static final boolean SESLI_SOYLE = true;
+
+    /** "Karistirdigim renkler" penceresinde "Hazir secim" dugmesi: Kirmizi-yesil ya da Mavi-sari (ColorGroups.BLUE_YELLOW).
+     *  false: ucuncu dugme eskisi gibi dogrudan "Kirmizi-yesil". Dosya: HazirSecim.java */
+    static final boolean MAVI_SARI_HAZIR = true;
+
+    /** "Bu uygulama" kartinda "Kapali" secenegi: o uygulama on plandayken etiket yok, tarama yok; baska uygulamada her sey
+     *  eskisi gibi. Yalniz erisilebilirlik ile (Play surumu). Dosya: UygulamaKapali.java */
+    static final boolean UYGULAMAYA_GORE_KAPALI = true;
 }

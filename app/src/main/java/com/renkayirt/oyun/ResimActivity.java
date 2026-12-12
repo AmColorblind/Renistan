@@ -64,6 +64,7 @@ public class ResimActivity extends Activity {
     private volatile boolean sameMode;           // ayni rengi bul
     private volatile int sameCls;
     private Button sameBtn;
+    private Seslendir ses;                       // Ozellik.SESLI_SOYLE: dokunulan rengin adi sesli (null: kapali)
 
     private static String t(String tr, String en) {
         return Dil.t(tr, en);
@@ -78,6 +79,7 @@ public class ResimActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("ayar", Context.MODE_PRIVATE);
         Dil.load(prefs);
+        if (Ozellik.SESLI_SOYLE) ses = new Seslendir(this);
         buildUi();
         workThread = new HandlerThread("resim");
         workThread.start();
@@ -109,6 +111,7 @@ public class ResimActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Ozellik.SESLI_SOYLE && ses != null) ses.kapat(); // konusma motorunu birak
         if (workThread != null) workThread.quitSafely();
         super.onDestroy();
     }
@@ -510,6 +513,7 @@ public class ResimActivity extends Activity {
                     probeX = Math.max(0f, Math.min(1f, e.getX() / getWidth()));
                     probeY = Math.max(0f, Math.min(1f, e.getY() / getHeight()));
                     invalidate();
+                    if (Ozellik.SESLI_SOYLE && ses != null) ses.nokta(capPx, capW, capH, probeX, probeY, false);
                     if (sameMode) {
                         int c = KareEtiket.probeClass(capPx, capW, capH, probeX, probeY);
                         if (c > 0 && c != sameCls) {

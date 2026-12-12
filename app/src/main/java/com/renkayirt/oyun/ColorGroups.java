@@ -33,6 +33,15 @@ final class ColorGroups {
      *  Kahverengi, Nane, Gul, Zeytin. */
     static final int[] RED_GREEN = {3, 4, 5, 10, 11, 12, 15, 19, 22, 24};
 
+    /** Mavi-sari (tritan) renk korlugunde sik karisan renkler (hazir secim, Ozellik.MAVI_SARI_HAZIR, HazirSecim.java):
+     *  mavi ile yesil / turkuaz: Mavi 8, Gok 9, Yesil 11, Turkuaz 13, Nane 19, Petrol 26;
+     *  sari ile pembe / mor / acik gri: Sari 2, Pembe 6, Lavanta 17, Krem 20, Gri 30;
+     *  koyu mavi ile siyah: Lacivert 16, Siyah 29.
+     *  Kontrol (12 Aralik): REP_COLORS'a tritan benzetimi (Machado 2009) uygulandi; Yesil-Turkuaz, Gok-Turkuaz, Gok-Nane,
+     *  Sari-Krem benzetimde de karisti. Benzetimin listede OLMAYAN ek onerileri (karar Hasan'in): Cam-Petrol,
+     *  Sari-Bej / Seftali, Turuncu-Somon / Gul, Zeytin-Gri. */
+    static final int[] BLUE_YELLOW = {2, 6, 8, 9, 11, 13, 16, 17, 19, 20, 26, 29, 30};
+
     /** "Karistirdigim renkler" acik ve secim bos degilse secilen renklerin bit maskesi (bit = renk numarasi), yoksa 0. */
     static long confusedMask(android.content.SharedPreferences p) {
         if (p == null || !p.getBoolean("karisik_on", false)) return 0L;

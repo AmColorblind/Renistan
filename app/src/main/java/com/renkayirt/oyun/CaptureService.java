@@ -125,6 +125,7 @@ public class CaptureService extends Service implements NisanView.Host {
     private int erisimFails;
     private boolean erisimClean;     // son erisilebilirlik karesinde bizim katman yok mu (Android 14+ pencere goruntusu)
     private String curPkg;           // erisilebilirlik: on plandaki uygulama (uygulamaya gore mod)
+    private final UygulamaKapali kapali = new UygulamaKapali(); // Ozellik.UYGULAMAYA_GORE_KAPALI: "Kapali" secilen uygulama
     private float[] erisimBoxes;     // erisilebilirlik: dugme / kutu sinirlari (Basit mod, yakalama olceginde)
     private volatile long secureUntil; // erisilebilirlik: guvenli pencere (ekran goruntusune izin yok) uyarisi bu zamana kadar
     private volatile boolean symbolsOn = true;
@@ -333,6 +334,19 @@ public class CaptureService extends Service implements NisanView.Host {
                 // servis kapandi (kullanici kapatti ya da sistem): dur
                 stopSelf();
                 return;
+            }
+            if (Ozellik.UYGULAMAYA_GORE_KAPALI) { // UygulamaKapali.java: "Kapali" uygulamada etiket ve tarama yok
+                int k = kapali.guncelle(prefs, curPkg, nisanOn);
+                if (k > 0) {
+                    clearAll();
+                    ErisimKoprusu.wantBoxes = false;
+                } else if (k < 0) {
+                    gateOpen = false; // etiketler ekran oturunca sifirdan
+                    gateCalm = 0;
+                    gateTries = 0;
+                    needRef = true;
+                }
+                if (kapali.simdi()) wait = Math.max(wait, UygulamaKapali.BEKLE_MS); // yalniz uygulama adi sorulur
             }
             if (!erisimBusy && now - erisimLastReq >= wait && (symbolsOn || nisanOn) && (power == null || power.isInteractive())) {
                 erisimBusy = true;
@@ -1159,7 +1173,8 @@ public class CaptureService extends Service implements NisanView.Host {
 
     void openSettings() {
         Handler h = bg;
-        if (h != null && symbolsOn) {
+        boolean kapaliUyg = Ozellik.UYGULAMAYA_GORE_KAPALI && kapali.simdi(); // olcum goruntusu eski uygulamadan olurdu
+        if (h != null && symbolsOn && !kapaliUyg) {
             // once son taramanin dondurulmus kopyasi (olcum goruntusu), sonra ayar ekrani; ayni is parcaciginda (tarama ile yarismaz)
             h.post(new Runnable() {
                 @Override
@@ -1348,6 +1363,8 @@ public class CaptureService extends Service implements NisanView.Host {
                 }
                 return;
             }
+            // "Kapali" uygulama (UygulamaKapali.java): yolda kalmis kare de islenmez
+            if (Ozellik.UYGULAMAYA_GORE_KAPALI && erisim && UygulamaKapali.kapali(prefs, curPkg)) return;
             saveMode = prefs.getBoolean("tasarruf", SAVE_DEFAULT);
             boolean photo = curMode() == 1;
             ErisimKoprusu.wantBoxes = erisim && !photo;
@@ -1668,6 +1685,7 @@ public class CaptureService extends Service implements NisanView.Host {
         destroyed = true;
         running = false;
         nisanOn = false;
+        if (Ozellik.UYGULAMAYA_GORE_KAPALI) kapali.bitir();
         try {
             if (dispListener != null) {
                 ((DisplayManager) getSystemService(Context.DISPLAY_SERVICE)).unregisterDisplayListener(dispListener);

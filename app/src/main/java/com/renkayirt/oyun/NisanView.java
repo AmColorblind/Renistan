@@ -49,6 +49,7 @@ final class NisanView extends View {
     private float downX, downY, lastX, lastY;
     private boolean onClose;
     private long downAt;
+    private final Seslendir ses; // Ozellik.SESLI_SOYLE: parmak kalkinca renk adi sesli (null: kapali)
 
     NisanView(Context c, Host h) {
         super(c);
@@ -56,6 +57,13 @@ final class NisanView extends View {
         d = c.getResources().getDisplayMetrics().density;
         pix.setFilterBitmap(false);
         pix.setAntiAlias(false);
+        ses = Ozellik.SESLI_SOYLE ? new Seslendir(c) : null;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (Ozellik.SESLI_SOYLE && ses != null) ses.kapat(); // nisangah kapandi ya da servis durdu: konusma motorunu birak
+        super.onDetachedFromWindow();
     }
 
     int widthPx() {
@@ -104,6 +112,7 @@ final class NisanView extends View {
         zoom = z;
         cls = c;
         postInvalidate();
+        if (Ozellik.SESLI_SOYLE && ses != null) ses.okundu(c);
     }
 
     @Override
@@ -231,6 +240,7 @@ final class NisanView extends View {
             }
             case MotionEvent.ACTION_UP:
                 if (onClose && SystemClock.uptimeMillis() - downAt < 1500) host.nisanClose();
+                else if (Ozellik.SESLI_SOYLE && ses != null) ses.parmakKalkti(); // artinin altindaki rengi soyle
                 onClose = false;
                 return true;
             default:
