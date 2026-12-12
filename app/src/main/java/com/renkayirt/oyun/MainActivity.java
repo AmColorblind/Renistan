@@ -271,12 +271,26 @@ public class MainActivity extends Activity {
         save.setText(t("İndirilenler'e kaydet", "Save to Downloads"));
         save.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void onClick(View v) {
-                String n = sv.savePng();
-                Toast.makeText(MainActivity.this, n != null
-                                ? t("Kaydedildi: İndirilenler/", "Saved: Downloads/") + n
-                                : t("Kaydedilemedi (Android 10 ve üstü gerekir)", "Could not save (needs Android 10 or newer)"),
-                        Toast.LENGTH_LONG).show();
+            public void onClick(final View v) {
+                // PNG sikistirma arayuz is parcaciginda yapilmaz (Lint WrongThread, 12 Aralik): eski / yavas telefonda
+                // ekran donar. Kayit bitene kadar dugme kapali (ust uste basinca iki dosya olmasin).
+                v.setEnabled(false);
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final String n = sv.savePng();
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                v.setEnabled(true);
+                                Toast.makeText(MainActivity.this, n != null
+                                                ? t("Kaydedildi: İndirilenler/", "Saved: Downloads/") + n
+                                                : t("Kaydedilemedi (Android 10 ve üstü gerekir)", "Could not save (needs Android 10 or newer)"),
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                }, "renkayirt-kaydet").start();
             }
         });
         Button close = new Button(this);
@@ -811,6 +825,26 @@ public class MainActivity extends Activity {
                 ? t("Üstte gösterme izni: VAR", "Display over other apps: ALLOWED")
                 : t("Üstte gösterme izni: YOK (1. adımı yap)", "Display over other apps: NOT ALLOWED (do step 1)"));
         if (saveBox != null) saveBox.setChecked(prefs.getBoolean("tasarruf", CaptureService.SAVE_DEFAULT)); // servis kapatmis olabilir
+        // "RenkAyirt durdu, yeniden baslatmak icin dokun" bildiriminden gelindi (KilitBildirimi.java): izni hemen sor
+        Intent gelen = getIntent();
+        if (Ozellik.KILITTE_YENIDEN_BASLAT && gelen != null && gelen.getBooleanExtra(KilitBildirimi.EXTRA, false)) {
+            gelen.removeExtra(KilitBildirimi.EXTRA);
+            KilitBildirimi.kaldir(this);
+            if (Settings.canDrawOverlays(this) && !ErisimKoprusu.built()) {
+                try {
+                    MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                    startActivityForResult(m.createScreenCaptureIntent(), REQ_CAPTURE);
+                } catch (Exception e) {
+                    // izin penceresi acilamadi: kullanici 2. adimla kendisi baslatir
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i); // bildirimden ikinci kez gelince de onResume yeni istegi gorsun
     }
 
     @Override

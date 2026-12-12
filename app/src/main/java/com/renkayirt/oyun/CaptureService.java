@@ -249,9 +249,14 @@ public class CaptureService extends Service implements NisanView.Host {
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override
                 public void onStop() {
-                    if (!destroyed) stopSelf();
+                    if (!destroyed) {
+                        // biz kapatmadik: sistem durdurdu (Android 15 QPR1+ / 16: ekran kilitlenince). KilitBildirimi.java
+                        if (Ozellik.KILITTE_YENIDEN_BASLAT) KilitBildirimi.goster(CaptureService.this);
+                        stopSelf();
+                    }
                 }
             }, bg);
+            if (Ozellik.KILITTE_YENIDEN_BASLAT) KilitBildirimi.kaldir(this);
 
             wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
             power = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -1498,6 +1503,26 @@ public class CaptureService extends Service implements NisanView.Host {
         FloatButton(CaptureService s) {
             super(s);
             svc = s;
+            // Ekran okuyucu (TalkBack) / Anahtar erisimi: dugme dokunusla degil "tikla" ile calisir (Lint
+            // ClickableViewAccessibility, 12 Aralik). Iki kez dokun = ac/kapa, iki kez dokunup tut = ayarlar.
+            setClickable(true);
+            setLongClickable(true);
+            setContentDescription(Dil.t("RenkAyırt etiketleri: aç / kapat. Uzun basınca ayarlar.",
+                    "RenkAyirt labels: on / off. Long press for settings."));
+        }
+
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            svc.toggle();
+            return true;
+        }
+
+        @Override
+        public boolean performLongClick() {
+            super.performLongClick();
+            svc.openSettings();
+            return true;
         }
 
         @Override
@@ -1582,8 +1607,8 @@ public class CaptureService extends Service implements NisanView.Host {
                 }
                 case MotionEvent.ACTION_UP:
                     if (!dragging) {
-                        if (SystemClock.uptimeMillis() - downTime > 700) svc.openSettings();
-                        else svc.toggle();
+                        if (SystemClock.uptimeMillis() - downTime > 700) performLongClick();
+                        else performClick();
                     }
                     return true;
                 default:
