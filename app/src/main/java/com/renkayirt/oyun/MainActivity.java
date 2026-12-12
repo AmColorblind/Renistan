@@ -968,6 +968,18 @@ public class MainActivity extends Activity {
                 Rehber.show(MainActivity.this, prefs);
             }
         });
+        if (Ozellik.SORUN_BILDIR) {
+            button(root, t("Sorun bildir (tarayıcıda açılır)", "Report a problem (opens in browser)"), new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    SorunBildir.ac(MainActivity.this, versionText());
+                }
+            });
+            note(root, t("GitHub sayfası açılır, GitHub hesabı gerekir. Yazdığın her şey herkese açık görünür; "
+                            + "göndermeden önce değiştirebilirsin. Uygulama kendisi hiçbir şey göndermez.",
+                    "A GitHub page opens; a GitHub account is needed. Everything you write is public; "
+                            + "you can edit it before sending. The app itself sends nothing."));
+        }
         // Gelistirici (test) araclari: surum satirina 5 kez dokununca gorunur
         final LinearLayout dev = new LinearLayout(this);
         dev.setOrientation(LinearLayout.VERTICAL);
