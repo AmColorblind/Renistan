@@ -3,7 +3,7 @@ name: Zorlama testi
 # Uygulamayi "kirilir mi" diye dener (tools/zorlama/zorla.py): rastgele dokunus (monkey), servis calisirken iskence
 # (dondurme, buyuk yazi, gece modu, bellek uyarisi, Doze, izin geri alma, zorla kapatma), buyuk yazi ekran goruntuleri,
 # uzun kosu (bellek sizintisi). Uc APK (v10 = main / Surum 1.0, yeni = bu dal, erisim = erisilebilirlikli deneme paketi)
-# x dort Android surumu (8.0, 10, 14, 16). Ayrica Android Lint (eski Android'de olmayan cagri vb.).
+# x dort Android surumu (8.0, 10, 14, 16). Android Lint ayri is akisinda: lint.yml.
 # Urun APK'sina hicbir sey eklemez. Sonuc: is gunlugunde ZORLA-OZET / ZORLA-BULGU / ZORLA-YIGIN / LINT satirlari.
 
 on:
@@ -60,35 +60,6 @@ jobs:
           name: zorlama-apkler
           path: /tmp/apks/*.apk
           retention-days: 3
-
-  lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          path: v10kaynak
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Android lisanslari
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-      - name: Lint (yeni, erisim, v10)
-        run: |
-          cp tools/zorlama/lint_ozet.py /tmp/lint_ozet.py
-          gradle lintDebug --no-daemon -q || true
-          python3 /tmp/lint_ozet.py yeni app/build/reports/lint-results-debug.xml
-          mkdir -p /tmp/erisim && git archive HEAD | tar -x -C /tmp/erisim
-          (cd /tmp/erisim && python3 tools/play/hazirla.py --deneme && (gradle lintDebug --no-daemon -q || true))
-          python3 /tmp/lint_ozet.py erisim /tmp/erisim/app/build/reports/lint-results-debug.xml
-          (cd v10kaynak && (gradle lintDebug --no-daemon -q || true))
-          python3 /tmp/lint_ozet.py v10 v10kaynak/app/build/reports/lint-results-debug.xml
 
   zorla:
     needs: derle

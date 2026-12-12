@@ -1,0 +1,44 @@
+name: Lint
+
+# Android Lint (ucretsiz, Android'in kendi denetleyicisi): eski Android'de olmayan cagri (NewApi: 5+ yillik telefonlarda
+# cokme), erisilebilirlik, dogruluk. Uc kaynak: yeni (bu dal), erisim (tools/play/hazirla.py --deneme), v10 (main).
+# Ozet gunlukte 'LINT' satirlari (tools/zorlama/lint_ozet.py). Urune bir sey eklemez.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/zorlama/lint_ozet.py'
+      - '.github/workflows/lint.yml'
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: v10kaynak
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android lisanslari
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Lint (yeni, erisim, v10)
+        run: |
+          cp tools/zorlama/lint_ozet.py /tmp/lint_ozet.py
+          dene() { for i in 1 2 3 4; do gradle lintDebug --no-daemon -q && return 0; echo "lint denemesi $i basarisiz (Maven 429 gecici olabilir), 60 sn bekle"; sleep 60; done; return 0; }
+          dene
+          python3 /tmp/lint_ozet.py yeni app/build/reports/lint-results-debug.xml
+          mkdir -p /tmp/erisim && git archive HEAD | tar -x -C /tmp/erisim
+          (cd /tmp/erisim && python3 tools/play/hazirla.py --deneme && dene)
+          python3 /tmp/lint_ozet.py erisim /tmp/erisim/app/build/reports/lint-results-debug.xml
+          (cd v10kaynak && dene)
+          python3 /tmp/lint_ozet.py v10 v10kaynak/app/build/reports/lint-results-debug.xml
+
