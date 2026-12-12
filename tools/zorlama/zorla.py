@@ -300,9 +300,16 @@ def servis_baslat(w, h):
             time.sleep(3)
             if servis_var():
                 return 'erisim'
+        # Android 10 ve altinda erisilebilirlik dugmesi yok (12 Aralik): "Ya da: ekran yakalama ile baslat"
+        node = U.find_visible(w, h, lambda t: t.startswith('Ya da: ekran yakalama'))
+        if node is not None:
+            U.tap_node(node)
+            time.sleep(2)
+            if izin_penceresi() and servis_var():
+                return 'yansitma'
         gor = U.sweep(w, h)
         log('  [bilgi] erisim dugmesi yok/calismadi; ekrandaki yazilar: %s' % ' | '.join(list(gor)[:25]))
-        uygulama_on()  # E.start_capture '.MainActivity' kisaltmasi erisim paketinde yanlis sinifa gider
+        return None
     ok = E.start_capture(disp)
     return 'yansitma' if ok else None
 
@@ -311,6 +318,33 @@ def perde_kapat():
     """Bildirim / hizli ayar perdesini kapatir. monkey ust kenardan kaydirip perdeyi acik birakabiliyor (12 Aralik ilk
     kosuda boyle oldu: sonraki adimlar uygulama yerine hizli ayarlari gordu)."""
     sh('cmd statusbar collapse')
+
+
+def izin_penceresi():
+    """Ekran yakalama izin penceresi: "Tek uygulama" seciliyse "Tum ekran"a cevir, sonra Baslat. True: servis acildi."""
+    for _ in range(12):
+        ns = E.parse_nodes(E.ui_dump())
+        lab = {E.label_of(n): n for n in ns if E.label_of(n)}
+        tek = [k for k in lab if k.lower() in ('a single app', 'tek uygulama')]
+        tum = [k for k in lab if k.lower() in ('entire screen', 'tüm ekran')]
+        if tum and tek:  # acilir liste acik: "Tum ekran"i sec
+            E.tap(*E.center(lab[tum[0]]))
+            time.sleep(1.5)
+            continue
+        if tek and not tum:
+            E.tap(*E.center(lab[tek[0]]))  # acilir listeyi ac
+            time.sleep(1.5)
+            continue
+        bas = [k for k in lab if k.lower() in ('start now', 'start', 'şimdi başlat', 'başlat')]
+        if bas:
+            E.tap(*E.center(lab[bas[0]]))
+            time.sleep(3)
+            if servis_var():
+                return True
+        time.sleep(1)
+        if servis_var():
+            return True
+    return servis_var()
 
 
 def uygulama_on():

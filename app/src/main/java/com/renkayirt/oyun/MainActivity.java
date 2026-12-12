@@ -515,7 +515,14 @@ public class MainActivity extends Activity {
                 });
         // Play surumu: erisilebilirlik ile baslat (izin bir kez; her seferinde ekran yakalama izni sorulmaz; simge katmani
         // goruntude olmadigi icin etiket kendini olcmez). GitHub APK'sinda bu bolum yok (servis derlenmez).
-        if (ErisimKoprusu.built()) {
+        // Android 10 ve alti: erisilebilirlik ekran goruntusu (takeScreenshot) yok; dugme "ON" gosterip hic etiket koymuyordu
+        // (12 Aralik zorlama testi, Android 10 emulatoru). Orada dugme yerine aciklama: ekran yakalama ile baslat.
+        if (ErisimKoprusu.built() && Build.VERSION.SDK_INT < 30) {
+            note(root, t("Bu telefonda Android " + Build.VERSION.RELEASE + " var. Erişilebilirlik ile çalıştırmak Android 11 ve "
+                            + "üstünde mümkün. Aşağıdaki \"ekran yakalama ile başlat\" düğmesini kullan.",
+                    "This phone has Android " + Build.VERSION.RELEASE + ". Running with accessibility needs Android 11 or "
+                            + "newer. Use the \"start with screen capture\" button below."));
+        } else if (ErisimKoprusu.built()) {
             final boolean on = ErisimKoprusu.provider != null;
             final String svcName = getString(getResources().getIdentifier("erisim_ad", "string", getPackageName()));
             note(root, t("Önerilen: erişilebilirlik ile çalıştır. İzin bir kez verilir. Ekran görüntüsü yalnız telefonda "
