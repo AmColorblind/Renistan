@@ -29,6 +29,7 @@ import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -213,17 +214,23 @@ public class CaptureService extends Service implements NisanView.Host {
         return null;
     }
 
+    /** Servisi durdurur ve nedenini gunluge yazar (telefonda "adb logcat -s RenkAyirt" ile gorulur; zorlama 8. tur). */
+    private void dur(String neden) {
+        Log.i("RenkAyirt", "Servis duruyor: " + neden);
+        stopSelf();
+    }
+
     /** Uygulama son uygulamalar listesinden kaydirilip kapatilinca servisi, katmani ve yuzen dugmeyi de kapat. */
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        stopSelf();
+        dur("gorev kaldirildi (son uygulamalar)");
         super.onTaskRemoved(rootIntent);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            stopSelf();
+            dur("durdur istegi");
             return START_NOT_STICKY;
         }
         if (intent != null && ACTION_NISAN.equals(intent.getAction())) {
@@ -240,7 +247,7 @@ public class CaptureService extends Service implements NisanView.Host {
             int code = intent.getIntExtra("code", 0);
             Intent data = readData(intent);
             if (data == null) {
-                stopSelf();
+                dur("izin verisi yok");
                 return START_NOT_STICKY;
             }
             prefs = getSharedPreferences("ayar", Context.MODE_PRIVATE);
@@ -252,7 +259,7 @@ public class CaptureService extends Service implements NisanView.Host {
             MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
             projection = mpm.getMediaProjection(code, data);
             if (projection == null) {
-                stopSelf();
+                dur("yansitma alinamadi");
                 return START_NOT_STICKY;
             }
             projection.registerCallback(new MediaProjection.Callback() {
@@ -261,7 +268,7 @@ public class CaptureService extends Service implements NisanView.Host {
                     if (!destroyed) {
                         // biz kapatmadik: sistem durdurdu (Android 15 QPR1+ / 16: ekran kilitlenince). KilitBildirimi.java
                         if (Ozellik.KILITTE_YENIDEN_BASLAT) KilitBildirimi.goster(CaptureService.this);
-                        stopSelf();
+                        dur("sistem yansitmayi durdurdu");
                     }
                 }
             }, bg);
@@ -287,7 +294,7 @@ public class CaptureService extends Service implements NisanView.Host {
         } catch (Exception e) {
             Toast.makeText(this, Dil.t("Başlatılamadı: ", "Could not start: ") + e.getClass().getSimpleName(),
                     Toast.LENGTH_LONG).show();
-            stopSelf();
+            dur("baslatma hatasi");
         }
         return START_NOT_STICKY;
     }
@@ -298,7 +305,7 @@ public class CaptureService extends Service implements NisanView.Host {
             if (ErisimKoprusu.provider == null) {
                 Toast.makeText(this, Dil.t("Erişilebilirlik servisi açık değil", "The accessibility service is off"),
                         Toast.LENGTH_LONG).show();
-                stopSelf();
+                dur("erisilebilirlik kapali (baslarken)");
                 return;
             }
             erisim = true;
@@ -322,7 +329,7 @@ public class CaptureService extends Service implements NisanView.Host {
         } catch (Exception e) {
             Toast.makeText(this, Dil.t("Başlatılamadı: ", "Could not start: ") + e.getClass().getSimpleName(),
                     Toast.LENGTH_LONG).show();
-            stopSelf();
+            dur("erisim baslatma hatasi");
         }
     }
 
@@ -337,7 +344,7 @@ public class CaptureService extends Service implements NisanView.Host {
             ErisimKoprusu.Provider pv = ErisimKoprusu.provider;
             if (pv == null) {
                 // servis kapandi (kullanici kapatti ya da sistem): dur
-                stopSelf();
+                dur("erisilebilirlik baglantisi koptu");
                 return;
             }
             if (Ozellik.UYGULAMAYA_GORE_KAPALI) { // UygulamaKapali.java: "Kapali" uygulamada etiket ve tarama yok

@@ -629,10 +629,13 @@ def z6a_kanit(p0):
     """Bizim servis neden durdu: surec oldu mu, sistem ne dedi (12 Aralik 7. tur: Erisim'de kaydedici baslayinca
     servis bildirimsiz durdu)."""
     p1 = pid()
-    log('  [z6a-kanit] surec once=%s simdi=%s (%s)' % (p0, p1, 'AYNI' if p0 and p0 == p1 else 'DEGISTI/YOK'))
+    log('  [z6a-kanit] surec once=%s simdi=%s (%s) | erisilebilirlik bagli=%s' % (
+        p0, p1, 'AYNI' if p0 and p0 == p1 else 'DEGISTI/YOK', erisim_bagli()))
+    log('  [z6a-kanit] gorevler: %s' % ' | '.join(
+        l.strip()[:120] for l in sh('dumpsys activity recents').splitlines() if 'Recent #' in l)[:700])
     out = E.adb('logcat', '-d', '-b', 'main,system,events', '-v', 'time')
     ad = ZPKG.split('.')[-1]
-    desen = re.compile(r'(%s|CaptureService|RenkErisim|lowmemorykiller|am_kill|am_proc_died|am_stop_|'
+    desen = re.compile(r'(%s|CaptureService|RenkErisim|RenkAyirt|lowmemorykiller|am_kill|am_proc_died|am_stop_|'
                        r'Background start|stopForeground|MediaProjection|Kaydedici)' % re.escape(ZPKG), re.I)
     sat = [l for l in out.splitlines() if desen.search(l) and 'uiautomator' not in l]
     for l in sat[-45:]:

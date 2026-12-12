@@ -51,6 +51,7 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
             }
         };
         ErisimKoprusu.provider = this;
+        android.util.Log.i("RenkAyirt", "Erisilebilirlik servisi: baglandi");
     }
 
     @Override
@@ -65,12 +66,14 @@ public class RenkErisimService extends AccessibilityService implements ErisimKop
 
     @Override
     public boolean onUnbind(Intent intent) {
+        android.util.Log.i("RenkAyirt", "Erisilebilirlik servisi: baglanti birakildi (onUnbind)");
         clear();
         return super.onUnbind(intent);
     }
 
     @Override
     public void onDestroy() {
+        android.util.Log.i("RenkAyirt", "Erisilebilirlik servisi: kapandi (onDestroy)");
         clear();
         super.onDestroy();
     }
