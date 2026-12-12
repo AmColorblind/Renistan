@@ -865,13 +865,14 @@ public class MainActivity extends Activity {
         });
         new Info(root, t("Yalnız sana karışan renklere etiket konur.", "Only the colors you mix up get a label."),
                 t("Listeden karıştırdığın renkleri işaretle ve kutuyu aç: ekranda yalnız o renklere etiket (ya da desen) "
-                                + "konur, diğerleri boş kalır. \"Kırmızı-yeşil\" düğmesi bu tür renk körlüğünde en sık karışan "
+                                + "konur, diğerleri boş kalır. \"Kırmızı-yeşil\" hazır seçimi bu tür renk körlüğünde en sık karışan "
                                 + "renkleri seçer (turuncu, somon, kırmızı, çam, yeşil, limon, kahverengi, nane, gül, zeytin). "
                                 + "Renk avcısı da açıksa ikisine birden uyan renkler gösterilir.",
                         "Mark the colors you mix up and turn on the box: only those colors get a label (or pattern), "
-                                + "the others stay empty. The \"Red-green\" button picks the colors most often mixed up with "
+                                + "the others stay empty. The \"Red-green\" preset picks the colors most often mixed up with "
                                 + "this kind of color blindness (orange, salmon, red, forest, green, lime, brown, mint, rose, olive). "
                                 + "With Color hunter also on, colors that fit both are shown."));
+        if (Ozellik.MAVI_SARI_HAZIR) new Info(root, HazirSecim.kisa(), HazirSecim.uzun()); // Mavi-sari hazir secimi
 
         // Bozuk sanilmasin: hangi renkler neden etiketlenmez (7 Aralik, Hasan)
         new Info(root, t("Bazı renkler neden etiketlenmez?", "Why are some colors not labeled?"),
@@ -1318,14 +1319,20 @@ public class MainActivity extends Activity {
                         btn.setText(confusedText());
                     }
                 })
-                .setNeutralButton(t("Kırmızı-yeşil", "Red-green"), new android.content.DialogInterface.OnClickListener() {
+                .setNeutralButton(Ozellik.MAVI_SARI_HAZIR ? HazirSecim.dugme() : t("Kırmızı-yeşil", "Red-green"),
+                        new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
-                        long mm = 0L;
-                        for (int c : ColorGroups.RED_GREEN) mm |= 1L << c;
-                        prefs.edit().putLong("karisik", mm).putBoolean("karisik_on", true).apply();
-                        btn.setText(confusedText());
-                        recreate(); // kutu isaretli gorunsun
+                        if (Ozellik.MAVI_SARI_HAZIR) { // HazirSecim.java: Kirmizi-yesil ya da Mavi-sari listesi
+                            HazirSecim.sor(MainActivity.this, new HazirSecim.Sec() {
+                                @Override
+                                public void sec(int[] renkler) {
+                                    hazirUygula(renkler, btn);
+                                }
+                            });
+                            return;
+                        }
+                        hazirUygula(ColorGroups.RED_GREEN, btn);
                     }
                 })
                 .setNegativeButton(t("Temizle", "Clear"), new android.content.DialogInterface.OnClickListener() {
@@ -1336,6 +1343,15 @@ public class MainActivity extends Activity {
                     }
                 })
                 .show();
+    }
+
+    /** Hazir secimi uygular: listedeki renkler secilir, kutu acilir, ekran yeniden kurulur (kutu isaretli gorunsun). */
+    private void hazirUygula(int[] renkler, Button btn) {
+        long mm = 0L;
+        for (int c : renkler) mm |= 1L << c;
+        prefs.edit().putLong("karisik", mm).putBoolean("karisik_on", true).apply();
+        btn.setText(confusedText());
+        recreate(); // kutu isaretli gorunsun
     }
 
     /** Test icin olan ayarlar (normal kullaniciya gorunmez). */

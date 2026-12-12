@@ -671,6 +671,13 @@ def yeni_ozellik_denemesi(w, h):
             tap_node(node)
             time.sleep(1.5)
             rg = [n for n in app_nodes() if n['text'] == 'Kırmızı-yeşil']
+            if not rg:
+                # Ozellik.MAVI_SARI_HAZIR acik: ucuncu dugme "Hazir secim", Kirmizi-yesil onun listesinde
+                hz = [n for n in app_nodes() if n['text'] == 'Hazır seçim']
+                if hz:
+                    tap_node(hz[0])
+                    time.sleep(1.5)
+                    rg = [n for n in app_nodes() if n['text'] == 'Kırmızı-yeşil']
             check('U13 pencerede "Kirmizi-yesil" dugmesi', bool(rg))
             if rg:
                 tap_node(rg[0])

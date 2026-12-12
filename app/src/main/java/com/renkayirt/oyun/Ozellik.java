@@ -15,4 +15,8 @@ final class Ozellik {
     /** Rengi sesli soyle: kamera, resim ve nisangahta dokunulan yerin renk adi telefonun konusma motoruyla okunur
      *  (Araclar kartinda "Rengi sesli soyle" kutusu). Dosya: Seslendir.java */
     static final boolean SESLI_SOYLE = true;
+
+    /** "Karistirdigim renkler" penceresinde "Hazir secim" dugmesi: Kirmizi-yesil ya da Mavi-sari (ColorGroups.BLUE_YELLOW).
+     *  false: ucuncu dugme eskisi gibi dogrudan "Kirmizi-yesil". Dosya: HazirSecim.java */
+    static final boolean MAVI_SARI_HAZIR = true;
 }
