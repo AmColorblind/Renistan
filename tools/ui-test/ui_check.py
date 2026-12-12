@@ -898,9 +898,13 @@ def _desen_kamera_resim(w, h):
     fd, yerel = tempfile.mkstemp(suffix='.png')
     os.close(fd)
     _test_resmi(yerel)
-    hedef = '/sdcard/Android/data/%s/files/test_resim.png' % PKG
-    E.sh('mkdir -p /sdcard/Android/data/%s/files' % PKG)
-    E.adb('push', yerel, hedef)
+    # Uygulamanin kendi ic klasorune (run-as): yeniden kurulumdan sonra /sdcard/Android/data/<paket> kabugun olusturdugu
+    # klasor olur ve uygulama okuyamaz (12 Aralik Play kosusunda "Resim acilamadi"; uygulama hatasi degil)
+    E.adb('push', yerel, '/data/local/tmp/test_resim.png')
+    E.sh('chmod 644 /data/local/tmp/test_resim.png')
+    E.sh('run-as %s mkdir -p files' % PKG)
+    E.sh('run-as %s cp /data/local/tmp/test_resim.png files/test_resim.png' % PKG)
+    hedef = '/data/data/%s/files/test_resim.png' % PKG
     E.adb('logcat', '-c')
     E.sh('am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM file://%s -n %s/.ResimActivity'
          % (hedef, PKG))
