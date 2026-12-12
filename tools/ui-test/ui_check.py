@@ -876,6 +876,50 @@ def _kapali_denemesi(w, h, ad, base, mask):
     check('U20 Genel ayar secilince kapali@ silindi', ('kapali@' + son) not in prefs_now())
 
 
+def _desen_kamera_resim(w, h):
+    """U21 (Play): Desen secilince Resim ve Kamera modunda da taralı alan cizilir (KareEtiket, 12 Aralik Hasan: "resimde,
+    kamerada ve oyun ekraninda"). Yalniz cokme yok + goruntu (gozle bakilir); desen icin sayisal olcut yok."""
+    E.log('\n########## U21: DESEN RESIM VE KAMERADA (Play) ##########')
+    E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t.startswith('Desen (taralı alan)'))
+    if node is None:
+        E.log('  [bilgi] U21 Desen secenegi yok, atlandi')
+        return
+    tap_node(node)
+    check('U21 stil=4 (Desen)', prefs_now().get('stil') == '4')
+    E.adb('shell', 'am', 'force-stop', PKG)
+    fd, yerel = tempfile.mkstemp(suffix='.png')
+    os.close(fd)
+    _test_resmi(yerel)
+    hedef = '/sdcard/Android/data/%s/files/test_resim.png' % PKG
+    E.sh('mkdir -p /sdcard/Android/data/%s/files' % PKG)
+    E.adb('push', yerel, hedef)
+    E.adb('logcat', '-c')
+    E.sh('am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM file://%s -n %s/.ResimActivity'
+         % (hedef, PKG))
+    time.sleep(8)
+    top = E.sh('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"')
+    check('U21 resim ekrani acildi (Desen)', 'ResimActivity' in top, top.strip()[:160])
+    E.emit_image('u21_resim_desen', E.grab(), scale=2)
+    crash_free('U21 resim')
+    E.adb('shell', 'am', 'force-stop', PKG)
+    E.sh('pm grant %s android.permission.CAMERA' % PKG)
+    E.sh('am start -n %s/.MainActivity' % PKG)
+    time.sleep(3)
+    node = find_visible(w, h, lambda t: t.startswith('Kamera modu: etraftaki renkleri etiketle'))
+    if node is None:
+        check('U21 kamera dugmesi', False)
+        return
+    tap_node(node)  # KameraActivity disariya kapali (exported=false): dugmeyle acilir
+    time.sleep(10)
+    top = E.sh('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"')
+    check('U21 kamera ekrani acildi (Desen)', 'KameraActivity' in top, top.strip()[:160])
+    E.emit_image('u21_kamera_desen', E.grab(), scale=2)
+    crash_free('U21 kamera')
+    E.adb('shell', 'am', 'force-stop', PKG)
+
+
 APK_DENEY = os.environ.get('APK_DENEY', '/tmp/apks/deney.apk')
 DPKG = 'com.renkayirt.oyun.deney'
 
@@ -1075,6 +1119,7 @@ def play_denemesi(w, h):
         E.emit_image('u11_ekran_acildi', f2, scale=2)
     try:
         _kapali_denemesi(w, h, ad, base, mask)
+        _desen_kamera_resim(w, h)
     except Exception:  # noqa
         check('U20 beklenmeyen hata', False, traceback.format_exc()[-600:])
     E.adb('shell', 'am', 'force-stop', PKG)
