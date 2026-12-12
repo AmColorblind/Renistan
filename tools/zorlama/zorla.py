@@ -28,6 +28,7 @@ ZAPK = os.environ.get('ZAPK', '/tmp/apks/yeni.apk')
 ZPKG = os.environ.get('ZPKG', 'com.renkayirt.oyun')
 ZAD = os.environ.get('ZAD', 'yeni')
 ZSURE = float(os.environ.get('ZSURE', '6'))
+APK_KAYDEDICI = os.environ.get('APK_KAYDEDICI', '/tmp/apks/kaydedici.apk')
 BOYUT = os.environ.get('BOYUT', '720x1560')
 YOGUNLUK = int(os.environ.get('YOGUNLUK', '320'))
 SERVIS_SINIF = 'com.renkayirt.oyun.RenkErisimService'
@@ -320,8 +321,10 @@ def perde_kapat():
     sh('cmd statusbar collapse')
 
 
-def izin_penceresi():
-    """Ekran yakalama izin penceresi: "Tek uygulama" seciliyse "Tum ekran"a cevir, sonra Baslat. True: servis acildi."""
+def izin_penceresi(kosul=None):
+    """Ekran yakalama izin penceresi: "Tek uygulama" seciliyse "Tum ekran"a cevir, sonra Baslat. True: kosul saglandi
+    (varsayilan: bizim servis acildi)."""
+    kosul = kosul or servis_var
     for _ in range(12):
         ns = E.parse_nodes(E.ui_dump())
         lab = {E.label_of(n): n for n in ns if E.label_of(n)}
@@ -339,12 +342,12 @@ def izin_penceresi():
         if bas:
             E.tap(*E.center(lab[bas[0]]))
             time.sleep(3)
-            if servis_var():
+            if kosul():
                 return True
         time.sleep(1)
-        if servis_var():
+        if kosul():
             return True
-    return servis_var()
+    return kosul()
 
 
 def uygulama_on():
@@ -593,6 +596,126 @@ def z3_iskence(w, h):
     temiz('Z3 son')
 
 
+KAYDEDICI = 'com.renkayirt.kaydedici'
+
+
+def kaydedici_calisiyor():
+    return 'KayitServisi' in sh('dumpsys activity services %s' % KAYDEDICI)
+
+
+def kaydedici_karesi(ad):
+    """Kaydedicinin son yazdigi kare (bizim etiketler kayda girmis mi diye goruntu)."""
+    import io
+    from PIL import Image
+    try:
+        _, raw, _ = E.run(['adb', 'exec-out', 'run-as', KAYDEDICI, 'cat', 'files/kare.png'], 40, binary=True)
+        if raw and raw[:4] == b'\x89PNG':
+            E.emit_image('%s_%s_%d' % (ad, ZAD, API), Image.open(io.BytesIO(raw)).convert('RGB'), scale=1)
+            return True
+    except Exception:  # noqa
+        log(traceback.format_exc()[-300:])
+    log('  [bilgi] kaydedici karesi alinamadi')
+    return False
+
+
+def bildirim_var(metin):
+    return metin in sh('dumpsys notification --noredact', timeout=60)
+
+
+def z6_gercek_hayat(w, h):
+    """Kullanici ayni anda baska bir sey yaparsa (12 Aralik, Hasan: "ekran kaydi yaparken nasil davraniyor"):
+    Z6a baska uygulamanin ekran kaydi (kaydedici taklidi, MediaProjection), Z6b sistem ekran kaydi (screenrecord),
+    Z6c ekran goruntusu tusu, Z6d bildirim perdesi acik, Z6e pil tasarrufu."""
+    log('\n########## Z6: GERCEK HAYAT (ekran kaydi, ekran goruntusu, perde, pil tasarrufu) ##########')
+    if not os.path.exists(APK_KAYDEDICI):
+        log('  [bilgi] kaydedici APK yok, Z6a atlandi')
+    sh('am force-stop %s' % ZPKG)
+    ayar_yaz()
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    Z3_TABAN.update(base=E.grab(), mask=E.hud_mask(E.display_info()), ad=ad)
+    yol = servis_baslat(w, h)
+    check('Z6 servis basladi', yol is not None, str(yol))
+    if yol is None:
+        return
+    es0 = etiket_sayisi()
+    log('  [z6] baslangic etiket=%s yol=%s' % (es0, yol))
+    E.adb('logcat', '-c')
+    # Z6a: baska uygulama ekran kaydina baslar
+    if os.path.exists(APK_KAYDEDICI):
+        sh('appops set %s PROJECT_MEDIA allow' % KAYDEDICI)
+        sh('pm grant %s android.permission.POST_NOTIFICATIONS' % KAYDEDICI)
+        sh('am start -n %s/.KayitActivity' % KAYDEDICI)
+        time.sleep(2)
+        kb = izin_penceresi(kaydedici_calisiyor)
+        time.sleep(8)
+        sv = servis_var()
+        es = etiket_sayisi() if sv else None
+        bild = bildirim_var('Ekran yakalama durdu') or bildirim_var('Screen capture stopped')
+        lc = E.adb('logcat', '-d', '-s', 'Kaydedici:I')
+        log('  [z6a] kaydedici basladi=%s calisiyor=%s | bizim servis=%s etiket=%s | "durdu" bildirimi=%s'
+            % (kb, kaydedici_calisiyor(), sv, es, bild))
+        log('  [z6a] kaydedici gunlugu: %s' % ' | '.join(l[-60:] for l in lc.splitlines() if 'Kaydedici' in l)[:600])
+        kaydedici_karesi('z6a_kayittaki_goruntu')
+        ekran_resmi('z6a_ekran')
+        R.append(('Z6a kayit basladi; bizim servis=%s etiket=%s bildirim=%s' % (sv, es, bild), True, ''))
+        if not sv:
+            check('Z6a yakalama durunca "yeniden baslat" bildirimi cikti', bild)
+        temiz('Z6a')
+        # Kayit surerken RenkAyirt'i yeniden baslat: kayit durur mu?
+        if not sv:
+            E.adb('logcat', '-c')
+            yol2 = servis_baslat(w, h)
+            time.sleep(6)
+            lc = E.adb('logcat', '-d', '-s', 'Kaydedici:I')
+            durdu = 'KAYIT DURDU' in lc
+            es2 = etiket_sayisi() if servis_var() else None
+            log('  [z6a] kayit surerken RenkAyirt yeniden: yol=%s etiket=%s | kaydedici durdu=%s calisiyor=%s'
+                % (yol2, es2, durdu, kaydedici_calisiyor()))
+            R.append(('Z6a kayit surerken RenkAyirt baslatildi: kaydedici durdu=%s' % durdu, True, ''))
+            temiz('Z6a yeniden')
+        sh('am start -n %s/.KayitActivity --ez durdur true' % KAYDEDICI)
+        time.sleep(3)
+        sh('am force-stop %s' % KAYDEDICI)
+    # sonraki adimlar icin bizim servis acik olsun
+    if not servis_var():
+        servis_baslat(w, h)
+        time.sleep(3)
+    # Z6b: sistem ekran kaydi (adb screenrecord; bazi telefonlarin kendi kaydedicisi gibi sistem duzeyinde)
+    E.adb('logcat', '-c')
+    sh('screenrecord --time-limit 12 /sdcard/z6b.mp4 > /dev/null 2>&1 &')
+    time.sleep(5)
+    es = etiket_sayisi() if servis_var() else None
+    log('  [z6b] screenrecord surerken: servis=%s etiket=%s' % (servis_var(), es))
+    time.sleep(9)
+    check('Z6b sistem ekran kaydi sirasinda etiketler surdu', es is None or es >= 3, 'etiket=%s' % es)
+    temiz('Z6b')
+    # Z6c: ekran goruntusu tusu
+    adim_z6 = lambda et, komutlar, bek: _z6_adim(et, komutlar, bek)  # noqa: E731
+    adim_z6('Z6c ekran goruntusu tusu', ['input keyevent 120'], 5)
+    # Z6d: bildirim perdesi acik
+    adim_z6('Z6d bildirim perdesi acik', ['cmd statusbar expand-notifications'], 4)
+    ekran_resmi('z6d_perde')
+    perde_kapat()
+    # Z6e: pil tasarrufu
+    adim_z6('Z6e pil tasarrufu acik', ['dumpsys battery unplug', 'settings put global low_power 1'], 8)
+    adim_z6('Z6e pil tasarrufu kapali', ['settings put global low_power 0', 'dumpsys battery reset'], 5)
+    sh('am force-stop %s' % ZPKG)
+
+
+def _z6_adim(etiket, komutlar, bekle):
+    for c in komutlar:
+        sh(c)
+    time.sleep(bekle)
+    sv = servis_var()
+    es = etiket_sayisi() if sv else None
+    c, a = cokme_topla(etiket)
+    log('  [z6] %-30s servis=%s etiket=%s cokme=%d donma=%d' % (etiket, sv, es, c, a))
+    check('%s: cokme/donma yok' % etiket, c == 0 and a == 0)
+    check('%s: etiketler surdu' % etiket, sv and (es is None or es >= 3), 'servis=%s etiket=%s' % (sv, es))
+
+
 def z4_buyuk_yazi(w, h):
     log('\n########## Z4: BUYUK YAZI / BUYUK EKRAN BOYU ##########')
     sh('am force-stop %s' % ZPKG)
@@ -751,9 +874,11 @@ def main():
     API = int(re.sub(r'\D', '', sh('getprop ro.build.version.sdk')) or 0)
     log('=== ZORLAMA: apk=%s paket=%s api=%d ===' % (ZAD, ZPKG, API))
     log(E.adb('install', '-r', os.environ.get('APK_SAHNE', '/tmp/apks/sahne.apk'), timeout=180)[-200:])
+    if os.path.exists(APK_KAYDEDICI):
+        log(E.adb('install', '-r', APK_KAYDEDICI, timeout=180)[-200:])
     kur()
     E.adb('logcat', '-c', '-b', 'crash')
-    for faz in (z1_ilk_acilis, z2_monkey, z3_iskence, z4_buyuk_yazi, z5_hepsi):
+    for faz in (z1_ilk_acilis, z2_monkey, z3_iskence, z6_gercek_hayat, z4_buyuk_yazi, z5_hepsi):
         try:
             faz(w, h)
         except Exception:  # noqa

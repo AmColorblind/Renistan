@@ -71,6 +71,8 @@ jobs:
           cp v10kaynak/app/build/outputs/apk/debug/*.apk /tmp/apks/v10.apk
           (cd tools/emulator-test/sahne && gradle assembleDebug --no-daemon -q)
           cp tools/emulator-test/sahne/app/build/outputs/apk/debug/*.apk /tmp/apks/sahne.apk
+          (cd tools/emulator-test/kaydedici && gradle assembleDebug --no-daemon -q)
+          cp tools/emulator-test/kaydedici/app/build/outputs/apk/debug/*.apk /tmp/apks/kaydedici.apk
           ls -la /tmp/apks
           git log --oneline -1
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TEST ARACI: ekran kaydedici taklidi (zorlama testi Z6). Urune girmez. Android acisindan herhangi bir ekran kaydedici
+     uygulamasi gibidir: ekran yakalama izni ister, on plan servisinde yakalar, 2 sn'de bir kareyi dosyaya yazar. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:allowBackup="false" android:label="Kaydedici">
+        <activity android:name=".KayitActivity" android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".KayitServisi" android:exported="false" android:foregroundServiceType="mediaProjection" />
+    </application>
+</manifest>
