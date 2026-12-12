@@ -123,6 +123,6 @@ Ekran yakalama ile başlatılınca uygulama hangi uygulamada olduğunu bilmez: o
 
 ## FD_BEKCISI — Dosya tanıtıcı bekçisi (12 Aralık 2026)
 
-- **Ne yapar:** Zorlama testinde Android 16 emülatöründe etiket katmanı çizildikçe uygulamanın açık "dosya tanıtıcı" sayısı durmadan arttı (simgeler kapalıyken artmadı; Android 8–15'te hiç artmadı). Telefonda olup olmadığı bilinmiyor. Sınıra ulaşırsa uygulama çöker. Bekçi her 15 saniyede bir sayar; başlangıçtan 1500 fazla olunca etiket katmanı penceresini kaldırıp yeniden kurar (etiketler korunur, yüzen düğme üstte kalır). Sızıntı yoksa hiç çalışmaz.
+- **Ne yapar:** Zorlama testinde Android 16 emülatöründe etiket katmanı çizildikçe uygulamanın açık "dosya tanıtıcı" sayısı durmadan arttı (simgeler kapalıyken artmadı; Android 8–15'te hiç artmadı). Telefonda olup olmadığı bilinmiyor. Sınıra ulaşırsa uygulama çöker. Şimdilik VARSAYILAN KAPALI (etkisi kanıtlanmadı); ayar `fd_esik` > 0 verilirse her 15 saniyede bir sayar, başlangıçtan bu kadar fazla olunca etiket katmanı penceresini kaldırıp yeniden kurar (etiketler korunur, yüzen düğme üstte kalır). Sızıntı yoksa hiç çalışmaz.
 - **Anahtar:** `Ozellik.FD_BEKCISI` (eşik ayarı `fd_esik`, yalnız test için)
 - **Silmek için:** `FdBekcisi.java`'yı sil; `CaptureService.java`'da `fdBekci` alanını, `katmaniYenile()` metodunu ve `statsTick()` içindeki `FD_BEKCISI` bloğunu sil; `OverlayView.java`'da `devral()` metodunu sil; `Ozellik.java`'daki satırı sil.

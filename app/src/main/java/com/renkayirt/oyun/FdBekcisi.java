@@ -25,9 +25,10 @@ final class FdBekcisi {
         }
     }
 
-    /** Saniyede bir cagrilir (arka plan). true: katman yenilenmeli. esik: ayar "fd_esik" (varsayilan 1500). */
+    /** Saniyede bir cagrilir (arka plan). true: katman yenilenmeli. esik: ayar "fd_esik"; 0 = bekci kapali (varsayilan,
+     * 12 Aralik: emulatorde katmani yenilemenin taniticilari serbest biraktigi henuz kanitlanmadi). */
     boolean bak(long now, int esik) {
-        if (!Ozellik.FD_BEKCISI || now - son < ARALIK_MS) return false;
+        if (!Ozellik.FD_BEKCISI || esik <= 0 || now - son < ARALIK_MS) return false;
         son = now;
         int n = sayi();
         if (n < 0) return false;

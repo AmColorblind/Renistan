@@ -694,6 +694,9 @@ def z5_uzun_kosu(w, h, tasarruf=None, sure=None, etiket='Z5', simge_kapali=False
         check('%s is parcacigi birikmiyor (artis < 15)' % etiket, thr[-1] - thr[yari] < 15, '%d->%d' % (thr[yari], thr[-1]))
         fd_artis = fds[-1] - fds[yari]
         check('%s dosya tanitici birikmiyor (artis < 30)' % etiket, fd_artis < 30, '%d->%d' % (fds[yari], fds[-1]))
+    yen = [l for l in E.adb('logcat', '-d', '-s', 'RenkAyirt:I').splitlines() if 'FdBekcisi' in l]
+    if yen or 'fd_esik' in ekstra:
+        log('  [bilgi] %s FdBekcisi yenilemeleri (%d): %s' % (etiket, len(yen), ' | '.join(l[-60:] for l in yen[:10])))
     temiz(etiket)
     sh('am force-stop %s' % ZPKG)
     return fd_artis
@@ -705,9 +708,7 @@ def z5_hepsi(w, h):
     if fa is not None and fa >= 30 and not erisim_mi():
         # FdBekcisi dusuk esikle: katman yenilenince tanitici sayisi geri dusuyor mu (sizinti pencereye mi bagli)
         E.adb('logcat', '-c')
-        z5_uzun_kosu(w, h, sure=4, etiket='Z5b', ekstra='    <int name="fd_esik" value="250" />\n')
-        yen = [l for l in E.adb('logcat', '-d', '-s', 'RenkAyirt:I').splitlines() if 'FdBekcisi' in l]
-        log('  [bilgi] Z5b FdBekcisi yenilemeleri (%d): %s' % (len(yen), ' | '.join(l[-60:] for l in yen[:8])))
+        z5_uzun_kosu(w, h, sure=5, etiket='Z5b', ekstra='    <int name="fd_esik" value="200" />\n')
         z5_uzun_kosu(w, h, sure=3, etiket='Z5c', simge_kapali=True)
 
 

@@ -1013,7 +1013,7 @@ public class CaptureService extends Service implements NisanView.Host {
         }
         checkRotation(); // dondurme dinleyicisi kacirirsa yedek
         checkLost();
-        if (Ozellik.FD_BEKCISI && fdBekci.bak(now, prefs.getInt("fd_esik", 1500))) {
+        if (Ozellik.FD_BEKCISI && fdBekci.bak(now, prefs.getInt("fd_esik", 0))) { // 0 = kapali (varsayilan; etkisi kanitlanmadi)
             ui.post(new Runnable() {
                 @Override
                 public void run() {
