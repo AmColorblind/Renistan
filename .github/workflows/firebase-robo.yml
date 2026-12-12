@@ -1,0 +1,95 @@
+name: Firebase gercek telefon (Robo)
+
+# Google Firebase Test Lab: Robo araci uygulamayi gercek telefonlarda (eski modeller dahil) kendi kendine gezer, cokmeyi
+# yakalar. Ucretsiz plan (Spark): gunde 5 gercek + 10 sanal cihaz testi. CALISMASI ICIN: depo gizli degiskeni
+# FIREBASE_ANAHTAR (hizmet hesabi JSON'u; nasil yapilir: docs/FIREBASE.md). Anahtar yoksa is "anahtar yok" yazip biter.
+# Yalniz elle (workflow_dispatch). Urun APK'sina bir sey eklemez.
+
+on:
+  workflow_dispatch:
+    inputs:
+      gercek:
+        description: 'Kac gercek telefon (0-3)'
+        default: '2'
+      sanal:
+        description: 'Kac sanal telefon (0-3)'
+        default: '2'
+
+jobs:
+  robo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANAHTAR: ${{ secrets.FIREBASE_ANAHTAR }}
+    steps:
+      - name: Anahtar var mi
+        run: |
+          if [ -z "$ANAHTAR" ]; then echo "FIREBASE-SONUC: anahtar yok (docs/FIREBASE.md adimlarini izle)"; else echo "anahtar var"; fi
+      - uses: actions/checkout@v4
+        if: env.ANAHTAR != ''
+      - uses: actions/setup-java@v4
+        if: env.ANAHTAR != ''
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        if: env.ANAHTAR != ''
+        with:
+          gradle-version: '8.13'
+      - name: APK'lar (normal + erisim)
+        if: env.ANAHTAR != ''
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          mkdir -p /tmp/apks
+          gradle assembleDebug --no-daemon -q
+          cp app/build/outputs/apk/debug/*.apk /tmp/apks/yeni.apk
+          mkdir -p /tmp/erisim && git archive HEAD | tar -x -C /tmp/erisim
+          (cd /tmp/erisim && python3 tools/play/hazirla.py --deneme && gradle assembleDebug --no-daemon -q)
+          cp /tmp/erisim/app/build/outputs/apk/debug/*.apk /tmp/apks/erisim.apk
+      - uses: google-github-actions/auth@v2
+        if: env.ANAHTAR != ''
+        with:
+          credentials_json: ${{ secrets.FIREBASE_ANAHTAR }}
+      - uses: google-github-actions/setup-gcloud@v2
+        if: env.ANAHTAR != ''
+      - name: Cihaz sec ve Robo calistir
+        if: env.ANAHTAR != ''
+        env:
+          GERCEK: ${{ github.event.inputs.gercek }}
+          SANAL: ${{ github.event.inputs.sanal }}
+        run: |
+          gcloud firebase test android models list --format=json > /tmp/modeller.json
+          python3 - <<'EOF' > /tmp/cihazlar.txt
+          import json, os
+          ms = json.load(open('/tmp/modeller.json'))
+          def sec(form, n):
+              # en eski desteklenen surumu en dusuk olan (eski telefon) + en yeni surumlu; Android 8+ (minSdk 26)
+              aday = []
+              for m in ms:
+                  if m.get('form') != form:
+                      continue
+                  vs = sorted(int(v) for v in m.get('supportedVersionIds', []) if str(v).isdigit() and int(v) >= 26)
+                  if vs:
+                      aday.append((vs[0], vs[-1], m['id']))
+              if not aday or n <= 0:
+                  return []
+              eski = min(aday)
+              yeni = max(aday, key=lambda a: a[1])
+              out = [('%s' % eski[2], eski[0]), ('%s' % yeni[2], yeni[1])]
+              orta = sorted(aday, key=lambda a: a[1])[len(aday) // 2]
+              out.append((orta[2], orta[1]))
+              seen, res = set(), []
+              for d in out:
+                  if d not in seen:
+                      seen.add(d); res.append(d)
+              return res[:n]
+          for mid, v in sec('PHYSICAL', int(os.environ.get('GERCEK') or 2)) + sec('VIRTUAL', int(os.environ.get('SANAL') or 2)):
+              print('--device model=%s,version=%d,locale=tr,orientation=portrait' % (mid, v))
+          EOF
+          cat /tmp/cihazlar.txt
+          for apk in yeni erisim; do
+            echo "=== FIREBASE ROBO: $apk ==="
+            gcloud firebase test android run --type robo --app /tmp/apks/$apk.apk \
+              $(cat /tmp/cihazlar.txt | tr '\n' ' ') --timeout 5m --results-history-name "renkayirt-$apk" 2>&1 | tee /tmp/robo_$apk.txt || true
+            grep -E "Passed|Failed|Inconclusive|Skipped|crash|Crash" /tmp/robo_$apk.txt | sed "s/^/FIREBASE-SONUC $apk: /" || true
+          done
