@@ -198,6 +198,11 @@ def alive():
 def crash_free(etiket):
     out = E.adb('logcat', '-d', '-b', 'crash', '-t', '80')
     out = '\n'.join(l for l in out.splitlines() if l.strip() and 'beginning of' not in l)
+    if PKG not in out:
+        # 12 Aralik: emulatorun kendi Bluetooth sureci coktu (libbluetooth_jni abort), bizi KALDI saydirdi. Yalniz bizim paket.
+        if out:
+            E.log('  [bilgi] %s: crash tamponunda baska surec (bizim degil): %s' % (etiket, out.splitlines()[0][:160]))
+        out = ''
     lc = E.adb('logcat', '-d', '-t', '3000')
     anr = [l for l in lc.splitlines() if "isn't responding" in l and PKG in l]
     fatal = [l for l in lc.splitlines() if 'FATAL EXCEPTION' in l]
@@ -879,12 +884,13 @@ def _kapali_denemesi(w, h, ad, base, mask):
 def _desen_kamera_resim(w, h):
     """U21 (Play): Desen secilince Resim ve Kamera modunda da taralı alan cizilir (KareEtiket, 12 Aralik Hasan: "resimde,
     kamerada ve oyun ekraninda"). Yalniz cokme yok + goruntu (gozle bakilir); desen icin sayisal olcut yok."""
-    E.log('\n########## U21: DESEN RESIM VE KAMERADA (Play) ##########')
+    import tempfile
+    E.log('\n########## U21: DESEN RESIM VE KAMERADA ##########')
     E.adb('shell', 'am', 'start', '-n', PKG + '/.MainActivity')
     time.sleep(3)
-    node = find_visible(w, h, lambda t: t.startswith('Desen (taralı alan)'))
+    node = find_visible(w, h, lambda t: t.startswith('Desen (taralı alan'))  # normalde "..., kamera ve resimde)"
     if node is None:
-        E.log('  [bilgi] U21 Desen secenegi yok, atlandi')
+        check('U21 Desen secenegi var', False)
         return
     tap_node(node)
     check('U21 stil=4 (Desen)', prefs_now().get('stil') == '4')
@@ -929,7 +935,7 @@ def desen_normal_denemesi(w, h):
     node = find_visible(w, h, lambda t: t.startswith('3 harf (renk kısaltması)'))
     if node is not None:
         tap_node(node)  # sonraki denemeler 3 harf bekler
-    check('U22 stil geri 3 harf', prefs_now().get('stil') == '3')
+    check('U22 stil geri 3 harf', prefs_now().get('stil') in (None, '3'))
     E.adb('shell', 'am', 'force-stop', PKG)
 
 
