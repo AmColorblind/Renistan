@@ -417,7 +417,8 @@ public final class Detector {
             if (ok) accBalls.add(c);
         }
         for (Cand c : acc) out.add(new Item(c.x, c.y, c.w, c.h, c.cls, false));
-        for (Cand c : accBalls) out.add(new Item(c.x, c.y, c.r * 2f, c.r * 2f, c.cls, true));
+        // serit (CIFT_ETIKET_BIRLESTIR, ridgeGroups) top listesinde elenir ama kutu olarak cikar; gercek toplar eskisi gibi
+        for (Cand c : accBalls) out.add(c.ball ? new Item(c.x, c.y, c.r * 2f, c.r * 2f, c.cls, true) : new Item(c.x, c.y, c.w, c.h, c.cls, false));
         return out;
     }
 
@@ -643,6 +644,8 @@ public final class Detector {
         for (int v : d) if (v > dmax) dmax = v;
         float rmax = dmax / 3f;
         if (rmax < 5.5f || rmax > 26f) return;
+        int[] pk = CIFT_ETIKET_BIRLESTIR ? new int[16] : null; // tepe pikselleri (dolgulu dizideki yer)
+        int np = 0;
         for (int y = 1; y <= bh; y++) {
             for (int x = 1; x <= bw; x++) {
                 int i = y * pw + x;
@@ -653,11 +656,247 @@ public final class Detector {
                     for (int dx = -1; dx <= 1; dx++)
                         if (d[i + dy * pw + dx] > v) { peak = false; break; }
                 if (!peak) continue;
+                if (pk != null) {
+                    if (np == pk.length) pk = Arrays.copyOf(pk, np * 2);
+                    pk[np++] = i;
+                    continue;
+                }
                 Cand c = new Cand();
                 c.x = minX[root] + x - 1; c.y = minY[root] + y - 1; c.r = v / 3f; c.w = c.r * 2f; c.h = c.r * 2f;
                 c.cls = k0; c.ball = true; c.area = 0;
                 outList.add(c);
             }
         }
+        if (pk != null) ridgeGroups(root, k0, d, pw, ph, pk, np, outList);
+    }
+
+    /**
+     * Cift etiket onleme (yalniz Basit mod: bu sinifi yalniz Basit kullanir; Karmasik = PhotoDetector, hic etkilenmez).
+     * Kusur: dikey parlaklik gecisi olan karo bir sinif sinirini asinca yatay seritlere bolunur (ornek: pembe karonun ustu
+     * PEM, alti EFL). 22 pikselden ince serit "birim" sayilmaz, top yoluna duser; seridin uzaklik donusumu tek tepe degil duz
+     * bir SIRTtir ve sirt boyunca her 1.5 x yaricapta bir "top" cikiyordu: ayni karoda "PEM PEM", "EFL EFL EFL", iki "GOK".
+     * Kural: ayni parcadaki tepeler, aradaki yol yuksek tepenin %85'inden asagi inmeden birbirine ulasiyorsa (duz sirt) tek
+     * gruptur; tepeleri 1.5 x yaricaptan uzaga yayilan grup (eskiden 2+ etiket) TEK serit adayi olur. Tek tepeli parca ve kisa
+     * gruplar eskisi gibi top kalir. Ayri toplar arasinda bel (eyer) vardir: merkezleri en az 1.5 x yaricap uzak iki topta bel
+     * yaricapin en fazla ~%66'si, bu yuzden birlesmez. Ayri karolar arasindaki bosluk (1 piksel bile) parcanin disindadir
+     * (uzaklik 0), oradan gecilmez. Test: tools/offline-test CiftEtiketCheck. false: eski davranis (her tepe ayri top).
+     */
+    static final boolean CIFT_ETIKET_BIRLESTIR = true;
+    private static final float SIRT_ORAN = 0.85f;
+
+    /** Gruplamada dolu sayilan kapali deligin en buyuk alani (piksel). */
+    private static final int DELIK_MAX = 12;
+
+    /**
+     * Tepeleri sirtlara gore gruplar. Uzun sirt (serit) tek aday verir; yuvarlak grup (top) eskisi gibi: her tepe ayri top
+     * adayi (yakin olanlari detect() zaten eler). pk: tepelerin dolgulu dizideki yeri (d'nin tepeleri).
+     */
+    private void ridgeGroups(int root, int k0, int[] d, int pw, int ph, int[] pk, int np, List<Cand> outList) {
+        if (np == 0) return;
+        if (np == 1) { // tek tepe: eskisi gibi tek top
+            Cand c = new Cand();
+            c.x = minX[root] + pk[0] % pw - 1; c.y = minY[root] + pk[0] / pw - 1; c.r = d[pk[0]] / 3f; c.w = c.r * 2f; c.h = c.r * 2f;
+            c.cls = k0; c.ball = true; c.area = 0;
+            outList.add(c);
+            return;
+        }
+        // Seridin icindeki tek tuk baska renk piksel (kendi etiketimizin kenar yumusatmasi dolgu dairesinin hemen disina tasar,
+        // karo uzerindeki parilti) sirtta derin bir cukur acip seridi ikiye boluyor ya da etiketi kenara kaydiriyordu. Gruplama
+        // ve serit olculeri, kucuk kapali delikleri dolu sayan uzaklikla (e) yapilir. Iki ayri karo arasindaki bosluk disariya
+        // acik oldugundan delik sayilmaz. Toplar (yuvarlak grup) e'den etkilenmez: eski tepeleri ve yaricaplari kullanilir.
+        final int[] e = holeFilled(d, pw, ph);
+        // yuksek tepe once (esitse tarama sirasi): grubun esigini en yuksek tepe belirler
+        Integer[] ord = new Integer[np];
+        for (int k = 0; k < np; k++) ord[k] = k;
+        final int[] fpk = pk;
+        Arrays.sort(ord, new Comparator<Integer>() {
+            public int compare(Integer a, Integer b) {
+                int c = Integer.compare(e[fpk[b]], e[fpk[a]]);
+                return c != 0 ? c : Integer.compare(a, b);
+            }
+        });
+        int[] grp = new int[np];
+        Arrays.fill(grp, -1);
+        boolean[] strip = new boolean[np]; // grup no -> uzun sirt mi (grup sayisi tepe sayisini gecmez)
+        int[] gBest = new int[np], gBox = new int[np]; // grup no -> etiket pikseli, sirt bolgesinin kapsami (gen << 16 | yuk)
+        List<Cand> strips = null;
+        int[] mark = new int[pw * ph];
+        int[] q = new int[pw * ph];
+        int ng = 0;
+        for (int oi = 0; oi < np; oi++) {
+            int p = ord[oi];
+            if (grp[p] >= 0) continue;
+            // Delik doldurulunca d'nin tepesi e'de tepe olmayabilir (deligin yanina itilmis tepe): e'de yokus yukari gercek
+            // tepeye cik. Yolda baska grubun bolgesine girilirse bu tepe o gruptandir. Delik yoksa hemen durur (e = d).
+            int top = pk[p], owner = -1;
+            while (owner < 0) {
+                if (mark[top] != 0) { owner = mark[top] - 1; break; }
+                int nx = top;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int u = top + dy * pw + dx;
+                        if (e[u] > e[nx]) nx = u;
+                    }
+                if (nx == top) break;
+                top = nx;
+            }
+            if (owner >= 0) { grp[p] = owner; continue; }
+            int g = ng++;
+            grp[p] = g;
+            int thr = (int) Math.ceil(SIRT_ORAN * e[top]);
+            // sirt bolgesi: tepeden baslayip uzakligi esigin ustunde kalan pikseller (8 komsu). Dolgulu kenar 0 oldugu icin
+            // disari tasmaz; baska grubun bolgesine girmez (seride yapisik buyuk topu kendine katmasin).
+            int qh = 0, qt = 0;
+            mark[top] = g + 1;
+            q[qt++] = top;
+            while (qh < qt) {
+                int v = q[qh++];
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int u = v + dy * pw + dx;
+                        if (u < 0 || u >= e.length || mark[u] != 0 || e[u] < thr) continue;
+                        mark[u] = g + 1;
+                        q[qt++] = u;
+                    }
+            }
+            for (int k = 0; k < np; k++) if (grp[k] < 0 && mark[pk[k]] == g + 1) grp[k] = g;
+            // bolgenin kapsami ve ortasina en yakin piksel (sirtin ustunde, nesnenin icinde): serit cikarsa etiket yeri
+            int rx0 = pw, rx1 = -1, ry0 = ph, ry1 = -1;
+            float sx = 0f, sy = 0f;
+            for (int k = 0; k < qt; k++) {
+                int x = q[k] % pw, y = q[k] / pw;
+                rx0 = Math.min(rx0, x);
+                rx1 = Math.max(rx1, x);
+                ry0 = Math.min(ry0, y);
+                ry1 = Math.max(ry1, y);
+                sx += x;
+                sy += y;
+            }
+            sx /= qt;
+            sy /= qt;
+            int best = q[0];
+            float bd = Float.MAX_VALUE;
+            for (int k = 0; k < qt; k++) {
+                float ddx = q[k] % pw - sx, ddy = q[k] / pw - sy;
+                if (ddx * ddx + ddy * ddy < bd) { bd = ddx * ddx + ddy * ddy; best = q[k]; }
+            }
+            gBest[g] = best;
+            gBox[g] = (rx1 - rx0) << 16 | (ry1 - ry0);
+        }
+        // Grup karari, tum tepeler katildiktan sonra. Top (eski davranis): tek tepeli parca ya da tepeleri birbirine 1.5 x
+        // yaricaptan yakin grup; eski kod bunlari zaten tek etikete indiriyordu. Yalniz tepeleri bundan uzaga yayilan sirt
+        // (eskiden 2+ etiket) seride doner.
+        for (int g = 0; g < ng; g++) {
+            int px0 = pw, px1 = -1, py0 = ph, py1 = -1;
+            for (int k = 0; k < np; k++) {
+                if (grp[k] != g) continue;
+                int x = pk[k] % pw, y = pk[k] / pw;
+                px0 = Math.min(px0, x);
+                px1 = Math.max(px1, x);
+                py0 = Math.min(py0, y);
+                py1 = Math.max(py1, y);
+            }
+            int best = gBest[g];
+            float r = e[best] / 3f;
+            if (Math.hypot(px1 - px0, py1 - py0) < 1.5f * r) continue;
+            // Uzun sirt = serit: tek aday. Top degil KUTU olarak cikar: top sayilsaydi simgenin genis dolgu dairesi (topun
+            // tamami) ve topun "2.5 piksele kadar kipirdama yok" kurali, etiket 1-2 piksel kaymis kalinca seridi 22 satira uzatip
+            // birim yapiyordu; iz silinip ekran degismedigi icin yenisi acilmiyordu (gecis testinde kalici eksik). Kutu: sirtin
+            // boyu + 2 x yaricap; dolgu dairesi kucuk, konum her taramada gercek yere yaklasir, birime donusse de ayni iz.
+            Cand c = new Cand();
+            c.x = minX[root] + best % pw - 1; c.y = minY[root] + best / pw - 1; c.r = r;
+            c.w = (gBox[g] >> 16) + 2f * r; c.h = (gBox[g] & 0xFFFF) + 2f * r;
+            c.cls = k0; c.ball = false; c.area = 0;
+            strip[g] = true;
+            if (strips == null) strips = new ArrayList<Cand>();
+            strips.add(c);
+        }
+        // yuvarlak gruplarin tepeleri (sonradan yokus yukari katilanlar dahil), eskisi gibi tarama sirasinda
+        for (int k = 0; k < np; k++) {
+            if (strip[grp[k]]) continue;
+            Cand c = new Cand();
+            c.x = minX[root] + pk[k] % pw - 1; c.y = minY[root] + pk[k] / pw - 1; c.r = d[pk[k]] / 3f; c.w = c.r * 2f; c.h = c.r * 2f;
+            c.cls = k0; c.ball = true; c.area = 0;
+            outList.add(c);
+        }
+        if (strips != null) outList.addAll(strips);
+    }
+
+    /**
+     * Uzaklik donusumu (ballPeaks ile ayni 3-4 olcu), parcanin kucuk kapali delikleri (en fazla DELIK_MAX piksel, disariya 4
+     * komsuyla ulasamayan arka plan) dolu sayilarak. Doldurulacak delik yoksa d'nin kendisini dondurur. d: dolgulu dizi (kenar 0).
+     */
+    private static int[] holeFilled(int[] d, int pw, int ph) {
+        int n = pw * ph;
+        byte[] st = new byte[n]; // 0: arka plan (henuz bilinmiyor), 1: parca, 2: disari / buyuk delik, 3: kucuk delik
+        for (int i = 0; i < n; i++) if (d[i] > 0) st[i] = 1;
+        int[] q = new int[n];
+        int qt = 0;
+        for (int x = 0; x < pw; x++) {
+            st[x] = 2;
+            q[qt++] = x;
+            st[n - 1 - x] = 2;
+            q[qt++] = n - 1 - x;
+        }
+        for (int y = 1; y < ph - 1; y++) {
+            st[y * pw] = 2;
+            q[qt++] = y * pw;
+            st[y * pw + pw - 1] = 2;
+            q[qt++] = y * pw + pw - 1;
+        }
+        flood4(st, q, 0, qt, pw, ph, (byte) 2);
+        boolean any = false;
+        for (int i = 0; i < n; i++) {
+            if (st[i] != 0) continue;
+            // kapali delik: alanini olc, kucukse doldur
+            q[0] = i;
+            st[i] = 3;
+            int size = flood4(st, q, 0, 1, pw, ph, (byte) 3);
+            if (size <= DELIK_MAX) { any = true; continue; }
+            for (int k = 0; k < size; k++) st[q[k]] = 2;
+        }
+        if (!any) return d;
+        int[] e = new int[n];
+        int big = 1 << 20;
+        for (int i = 0; i < n; i++) e[i] = st[i] == 1 || st[i] == 3 ? big : 0;
+        for (int y = 1; y < ph - 1; y++) {
+            for (int x = 1; x < pw - 1; x++) {
+                int i = y * pw + x;
+                if (e[i] == 0) continue;
+                int m = e[i];
+                m = Math.min(m, e[i - 1] + 3);
+                m = Math.min(m, e[i - pw] + 3);
+                m = Math.min(m, e[i - pw - 1] + 4);
+                m = Math.min(m, e[i - pw + 1] + 4);
+                e[i] = m;
+            }
+        }
+        for (int y = ph - 2; y >= 1; y--) {
+            for (int x = pw - 2; x >= 1; x--) {
+                int i = y * pw + x;
+                if (e[i] == 0) continue;
+                int m = e[i];
+                m = Math.min(m, e[i + 1] + 3);
+                m = Math.min(m, e[i + pw] + 3);
+                m = Math.min(m, e[i + pw + 1] + 4);
+                m = Math.min(m, e[i + pw - 1] + 4);
+                e[i] = m;
+            }
+        }
+        return e;
+    }
+
+    /** q[qh..qt) kuyrugundan 4 komsuyla st == 0 olan pikselleri `to` ile isaretler; kuyruga giren toplam piksel sayisi. */
+    private static int flood4(byte[] st, int[] q, int qh, int qt, int pw, int ph, byte to) {
+        int n = pw * ph;
+        while (qh < qt) {
+            int v = q[qh++];
+            int x = v % pw;
+            if (x > 0 && st[v - 1] == 0) { st[v - 1] = to; q[qt++] = v - 1; }
+            if (x < pw - 1 && st[v + 1] == 0) { st[v + 1] = to; q[qt++] = v + 1; }
+            if (v - pw >= 0 && st[v - pw] == 0) { st[v - pw] = to; q[qt++] = v - pw; }
+            if (v + pw < n && st[v + pw] == 0) { st[v + pw] = to; q[qt++] = v + pw; }
+        }
+        return qt;
     }
 }
