@@ -149,6 +149,51 @@ def dokum_denetimi(xml, pkg, w, h, dens):
     return kucuk, tasan
 
 
+# Renk korlugu benzetimi (Machado, Oliveira, Fernandes 2009, siddet 1.0; dogrusal RGB uzerinde) ve WCAG karsitlik orani.
+CVD = {
+    'protan': ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+    'deutan': ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
+    'tritan': ((1.255528, -0.076749, -0.178779), (-0.078411, 0.930809, 0.147602), (0.004733, 0.691367, 0.303900)),
+}
+
+
+def _lin(c):
+    c = c / 255.0
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def goreli_parlaklik(rgb, cvd=None):
+    r, g, b = (_lin(float(v)) for v in rgb)
+    if cvd:
+        m = CVD[cvd]
+        r, g, b = (max(0.0, min(1.0, m[i][0] * r + m[i][1] * g + m[i][2] * b)) for i in range(3))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def karsitlik(a, b, cvd=None):
+    la, lb = goreli_parlaklik(a, cvd), goreli_parlaklik(b, cvd)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def on_arka(px):
+    """Bir yazi kutusundaki piksellerden (N,3) arka plan (en sik renk) ve yazi rengi (arka plandan en uzak, yeterince
+    sik renk). Kaba ama Google'in TextContrastCheck'ine benzer."""
+    import numpy as np
+    q = (px // 16).astype(np.int32)
+    key = q[:, 0] * 256 + q[:, 1] * 16 + q[:, 2]
+    vals, cnt = np.unique(key, return_counts=True)
+    if len(vals) == 0:
+        return None, None
+    bgk = vals[int(np.argmax(cnt))]
+    bg = px[key == bgk].mean(axis=0)
+    d = np.abs(px.astype(np.int32) - bg.astype(np.int32)).sum(axis=1)
+    uzak = px[d > 90]
+    if len(uzak) < max(6, len(px) // 200):
+        return bg, None
+    return bg, np.median(uzak, axis=0)
+
+
 # ------------------------------------------------------------------ adb yardimcilari
 
 def sh(c, timeout=60):
@@ -256,7 +301,14 @@ def servis_baslat(w, h):
     return 'yansitma' if ok else None
 
 
+def perde_kapat():
+    """Bildirim / hizli ayar perdesini kapatir. monkey ust kenardan kaydirip perdeyi acik birakabiliyor (12 Aralik ilk
+    kosuda boyle oldu: sonraki adimlar uygulama yerine hizli ayarlari gordu)."""
+    sh('cmd statusbar collapse')
+
+
 def uygulama_on():
+    perde_kapat()
     sh('am start -n %s/com.renkayirt.oyun.MainActivity' % ZPKG)
     time.sleep(3)
 
@@ -266,7 +318,10 @@ def monkey(etiket, tohum, olay, ekstra=''):
            '--ignore-crashes --ignore-timeouts --ignore-security-exceptions --monitor-native-crashes %s -v %d'
            % (ZPKG, tohum, ekstra, olay))
     t0 = time.time()
-    out = sh(cmd, timeout=900)
+    # monkey surerken perde her 2 sn kapatilir (ust kenardan kaydirma perdeyi acar, monkey paketi disina cikamaz ama
+    # perde sistem arayuzudur; acik kalirsa dokunuslar uygulamaya gitmez)
+    out = sh('(while true; do cmd statusbar collapse; sleep 2; done) & P=$!; %s; kill $P' % cmd, timeout=900)
+    perde_kapat()
     o = monkey_ozet(out)
     log('  [bilgi] %s monkey tohum=%d: olay=%s cokme=%d donma=%d sure=%.0fsn'
         % (etiket, tohum, o['olay'], o['crash'], o['anr'], time.time() - t0))
@@ -277,6 +332,32 @@ def monkey(etiket, tohum, olay, ekstra=''):
     return check('%s: rastgele %d dokunus, cokme/donma yok' % (etiket, olay),
                  o['crash'] == 0 and o['anr'] == 0 and c == 0 and a == 0,
                  'monkey cokme=%d donma=%d logcat cokme=%d donma=%d' % (o['crash'], o['anr'], c, a))
+
+
+def karsitlik_denetimi(xml, frame, w, h):
+    """Gorunur her yazi dugumu icin yazi/arka plan karsitligi; normal gorus ve 3 renk korlugu turunde. Donus:
+    {metin: 'n/p/d/t'} yalniz en kotu oran < 4.5 olanlar."""
+    import xml.etree.ElementTree as ET
+    if frame is None or not xml:
+        return {}
+    out = {}
+    root = ET.fromstring(xml)
+    for n in root.iter('node'):
+        if n.get('package') != ZPKG or not n.get('text'):
+            continue
+        b = bounds_of(n.get('bounds'))
+        if not b:
+            continue
+        x0, y0, x1, y1 = max(0, b[0]), max(0, b[1]), min(frame.shape[1], b[2]), min(frame.shape[0], b[3])
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            continue
+        bg, fg = on_arka(frame[y0:y1, x0:x1].reshape(-1, 3))
+        if bg is None or fg is None:
+            continue
+        oran = [karsitlik(fg, bg)] + [karsitlik(fg, bg, c) for c in ('protan', 'deutan', 'tritan')]
+        if min(oran) < 4.5:
+            out[n.get('text')[:30]] = '/'.join('%.1f' % o for o in oran)
+    return out
 
 
 def ekran_resmi(ad, scale=2):
@@ -389,6 +470,28 @@ def z3_iskence(w, h):
     sv = servis_var()
     check('Z3 iskenceden sonra servis hala calisiyor', sv or erisim_bagli(), 'servis=%s' % sv)
     ekran_resmi('z3_iskence_sonu')
+    # 7b) Android'in kendi "Renk duzeltme" (renk korleri cok kullanir) ve "Renkleri ters cevir" acikken etiketler
+    # dogru mu? Ekran yakalama renk duzeltmesinden ONCEKI goruntuyu mu goruyor: goruntulere bakilir.
+    a3 = H.asset_adi(2, w, h)
+    for ad_, kom in (('renk_duzeltme_deutan', ['settings put secure accessibility_display_daltonizer 12',
+                                               'settings put secure accessibility_display_daltonizer_enabled 1']),
+                     ('ters_renk', ['settings put secure accessibility_display_daltonizer_enabled 0',
+                                    'settings put secure accessibility_display_inversion_enabled 1'])):
+        for c in kom:
+            sh(c)
+        H.sahne_resim(a3)
+        time.sleep(2)
+        H.sahne_resim(ad)
+        time.sleep(8)
+        ekran_resmi('z3_%s' % ad_)
+        adim(ad_, [], 1)
+    sh('settings put secure accessibility_display_inversion_enabled 0')
+    sh('settings put secure accessibility_display_daltonizer_enabled 0')
+    H.sahne_resim(a3)
+    time.sleep(2)
+    H.sahne_resim(ad)
+    time.sleep(8)
+    ekran_resmi('z3_renk_normal')
     # 8) erisilebilirlik kapat/ac (yalniz erisim surumu)
     if erisim_mi():
         adim('erisilebilirlik kapat', ['settings put secure enabled_accessibility_services null'], 5)
@@ -438,11 +541,16 @@ def z4_buyuk_yazi(w, h):
         uygulama_on()
         U.scroll_top(w, h)
         kucuk_hepsi, tasan_hepsi = set(), set()
+        dusuk = {}
         for i in range(6):
             xml = E.ui_dump()
             k, t = dokum_denetimi(xml, ZPKG, w, h, dens)
             kucuk_hepsi.update(k)
             tasan_hepsi.update(t)
+            try:
+                dusuk.update(karsitlik_denetimi(xml, E.grab(), w, h))
+            except Exception:  # noqa
+                log(traceback.format_exc()[-300:])
             if i in (0, 2, 4):
                 ekran_resmi('z4_%s_%d' % (ad, i), scale=2)
             U.swipe(w, h, True)
@@ -450,6 +558,9 @@ def z4_buyuk_yazi(w, h):
         log('  [bilgi] Z4 %s kucuk dokunma alanlari (%d): %s' % (ad, len(kucuk_hepsi), ' ; '.join(sorted(kucuk_hepsi))[:900]))
         log('  [bilgi] Z4 %s ekrandan tasan yazilar (%d): %s' % (ad, len(tasan_hepsi), ' ; '.join(sorted(tasan_hepsi))[:600]))
         check('Z4 %s: ekrandan tasan yazi yok' % ad, not tasan_hepsi, '%d' % len(tasan_hepsi))
+        log('  [bilgi] Z4 %s dusuk karsitlikli yazilar (%d; oran normal/protan/deutan/tritan, esik 4.5): %s'
+            % (ad, len(dusuk), ' ; '.join('%s %s' % kv for kv in sorted(dusuk.items()))[:1500]))
+        R.append(('Z4 %s: dusuk karsitlikli yazi sayisi' % ad, True, str(len(dusuk))))
         # kucuk dokunma alani bulgu olarak yazilir (KALDI saymaz: tasarim karari)
         R.append(('Z4 %s: kucuk dokunma alani sayisi' % ad, True, str(len(kucuk_hepsi))))
         temiz('Z4 %s' % ad)
@@ -459,22 +570,49 @@ def z4_buyuk_yazi(w, h):
     time.sleep(2)
 
 
-def z5_uzun_kosu(w, h):
-    log('\n########## Z5: UZUN KOSU (%.0f dk) ##########' % ZSURE)
+def fd_dokum(etiket):
+    """Surecin acik dosya tanitici turleri (sayiya gore): sizinti varsa hangi tur oldugunu gosterir."""
+    p = pid()
+    if not p:
+        return
+    out = sh('run-as %s ls -l /proc/%s/fd' % (ZPKG, p), timeout=40)
+    say = {}
+    for l in out.splitlines():
+        if '->' not in l:
+            continue
+        hedef = re.sub(r'\d+', '#', l.split('->', 1)[1].strip())[:60]
+        say[hedef] = say.get(hedef, 0) + 1
+    en = sorted(say.items(), key=lambda kv: -kv[1])[:8]
+    log('  [bilgi] %s fd turleri (toplam %d): %s' % (etiket, sum(say.values()), ' ; '.join('%s=%d' % kv for kv in en)))
+
+
+def bellek_ozet(etiket):
+    out = sh('dumpsys meminfo %s' % ZPKG, timeout=40)
+    i = out.find('App Summary')
+    if i >= 0:
+        log('  [bilgi] %s bellek ozeti: %s' % (etiket, ' | '.join(x.strip() for x in out[i:i + 900].splitlines()[2:10] if x.strip())))
+
+
+def z5_uzun_kosu(w, h, tasarruf=None, sure=None, etiket='Z5'):
+    sure = ZSURE if sure is None else sure
+    log('\n########## %s: UZUN KOSU (%.0f dk, tasarruf=%s) ##########' % (etiket, sure, tasarruf))
     sh('am force-stop %s' % ZPKG)
-    ayar_yaz()
+    ayar_yaz('' if tasarruf is None else '    <boolean name="tasarruf" value="%s" />\n' % ('true' if tasarruf else 'false'))
     ad = H.asset_adi(1, w, h)
     H.sahne_resim(ad, move=True)
     time.sleep(3)
     yol = servis_baslat(w, h)
-    check('Z5 servis basladi', yol is not None, str(yol))
+    check('%s servis basladi' % etiket, yol is not None, str(yol))
     if yol is None:
-        return
+        return None
     H.sahne_resim(ad, move=True)
+    time.sleep(5)
+    fd_dokum('%s basta' % etiket)
+    bellek_ozet('%s basta' % etiket)
     t0 = time.time()
     xs, pss, thr, fds = [], [], [], []
     sonraki_sahne = t0 + 90
-    while time.time() - t0 < ZSURE * 60:
+    while time.time() - t0 < sure * 60:
         p = pid()
         if p is None:
             log('  [z5] surec yok!')
@@ -494,21 +632,34 @@ def z5_uzun_kosu(w, h):
             H.sahne_resim(H.asset_adi(2 if int(t) % 2 else 1, w, h), move=True)
             sonraki_sahne = time.time() + 90
         time.sleep(25)
-    ekran_resmi('z5_son')
-    check('Z5 surec sonuna kadar yasadi', pid() is not None)
-    check('Z5 servis sonuna kadar calisti', servis_var() or (erisim_mi() and erisim_bagli()))
+    ekran_resmi('%s_son' % etiket.lower())
+    fd_dokum('%s sonda' % etiket)
+    bellek_ozet('%s sonda' % etiket)
+    check('%s surec sonuna kadar yasadi' % etiket, pid() is not None)
+    check('%s servis sonuna kadar calisti' % etiket, servis_var() or (erisim_mi() and erisim_bagli()))
+    fd_artis = None
     if len(xs) >= 6:
         yari = len(xs) // 2
         e = egim(xs[yari:], pss[yari:])
         artis = pss[-1] - min(pss[:yari])
         log('  [bilgi] Z5 bellek: bas=%.1f son=%.1f MB, ikinci yari egim=%.2f MB/dk; is %d->%d; fd %d->%d'
             % (pss[0], pss[-1], e, thr[0], thr[-1], fds[0], fds[-1]))
-        check('Z5 bellek sizintisi yok (ikinci yari egim < 1.5 MB/dk ve artis < 25 MB)', e < 1.5 and artis < 25,
+        check('%s bellek sizintisi yok (ikinci yari egim < 1.5 MB/dk ve artis < 25 MB)' % etiket, e < 1.5 and artis < 25,
               'egim=%.2f artis=%.1f' % (e, artis))
-        check('Z5 is parcacigi birikmiyor (artis < 15)', thr[-1] - thr[yari] < 15, '%d->%d' % (thr[yari], thr[-1]))
-        check('Z5 dosya tanitici birikmiyor (artis < 30)', fds[-1] - fds[yari] < 30, '%d->%d' % (fds[yari], fds[-1]))
-    temiz('Z5')
+        check('%s is parcacigi birikmiyor (artis < 15)' % etiket, thr[-1] - thr[yari] < 15, '%d->%d' % (thr[yari], thr[-1]))
+        fd_artis = fds[-1] - fds[yari]
+        check('%s dosya tanitici birikmiyor (artis < 30)' % etiket, fd_artis < 30, '%d->%d' % (fds[yari], fds[-1]))
+    temiz(etiket)
     sh('am force-stop %s' % ZPKG)
+    return fd_artis
+
+
+def z5_hepsi(w, h):
+    fa = z5_uzun_kosu(w, h)
+    # Dosya tanitici birikiyorsa: guc tasarrufu (her karede sanal ekrani ayir/bagla) mi sebep? Kapali ve acik karsilastir.
+    if fa is not None and fa >= 30 and not erisim_mi():
+        z5_uzun_kosu(w, h, tasarruf=False, sure=3, etiket='Z5b')
+        z5_uzun_kosu(w, h, tasarruf=True, sure=3, etiket='Z5c')
 
 
 def main():
@@ -521,7 +672,7 @@ def main():
     log(E.adb('install', '-r', os.environ.get('APK_SAHNE', '/tmp/apks/sahne.apk'), timeout=180)[-200:])
     kur()
     E.adb('logcat', '-c', '-b', 'crash')
-    for faz in (z1_ilk_acilis, z2_monkey, z3_iskence, z4_buyuk_yazi, z5_uzun_kosu):
+    for faz in (z1_ilk_acilis, z2_monkey, z3_iskence, z4_buyuk_yazi, z5_hepsi):
         try:
             faz(w, h)
         except Exception:  # noqa
@@ -531,6 +682,7 @@ def main():
         sh('wm density %d' % YOGUNLUK)
         sh('settings put system user_rotation 0')
         sh('cmd uimode night no')
+        perde_kapat()
     try:
         cokme_topla('son')
     except Exception:  # noqa
@@ -570,6 +722,12 @@ def selftest():
            '<node package="x" clickable="true" text="B" bounds="[0,0][10,10]"/></hierarchy>')
     k, t = dokum_denetimi(xml, 'com.renkayirt.oyun', 720, 1560, 320)
     assert len(k) == 1 and k[0].startswith('A') and len(t) == 1, (k, t)
+    assert abs(karsitlik((0, 0, 0), (255, 255, 255)) - 21.0) < 0.01
+    assert karsitlik((255, 0, 0), (0, 128, 0), 'deutan') < karsitlik((255, 255, 0), (0, 0, 0), 'deutan')
+    import numpy as np
+    px = np.array([[20, 20, 20]] * 900 + [[250, 250, 250]] * 100, dtype=np.uint8)
+    bg, fg = on_arka(px)
+    assert bg[0] < 40 and fg is not None and fg[0] > 200, (bg, fg)
     print('selftest TAMAM')
 
 

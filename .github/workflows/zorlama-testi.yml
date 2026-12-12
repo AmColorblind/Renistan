@@ -11,10 +11,10 @@ on:
     inputs:
       apiler:
         description: 'Android API listesi (JSON)'
-        default: '[26, 29, 34, 36]'
+        default: ''
       apkler:
         description: 'APK listesi (JSON)'
-        default: '["v10", "yeni", "erisim"]'
+        default: ''
   push:
     paths:
       - 'tools/zorlama/**'
@@ -24,8 +24,24 @@ jobs:
   derle:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      apiler: ${{ steps.matris.outputs.apiler }}
+      apkler: ${{ steps.matris.outputs.apkler }}
     steps:
       - uses: actions/checkout@v4
+      # Hangi Android surumleri / APK'lar: elle baslatinca girdiler, push'ta tools/zorlama/matris.json
+      - id: matris
+        env:
+          GA: ${{ github.event.inputs.apiler }}
+          GK: ${{ github.event.inputs.apkler }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os
+          m = json.load(open('tools/zorlama/matris.json'))
+          print('apiler=' + (os.environ.get('GA') or json.dumps(m['apiler'])))
+          print('apkler=' + (os.environ.get('GK') or json.dumps(m['apkler'])))
+          EOF
+          cat "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: main
@@ -68,8 +84,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ${{ fromJSON(github.event.inputs.apiler || '[26, 29, 34, 36]') }}
-        apk: ${{ fromJSON(github.event.inputs.apkler || '["v10", "yeni", "erisim"]') }}
+        api: ${{ fromJSON(needs.derle.outputs.apiler) }}
+        apk: ${{ fromJSON(needs.derle.outputs.apkler) }}
     name: zorla-${{ matrix.apk }}-api${{ matrix.api }}
     steps:
       - uses: actions/checkout@v4
