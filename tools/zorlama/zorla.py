@@ -1,0 +1,580 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""ZORLAMA TESTI (emulatorde, CI'da). Urun APK'sina hicbir sey eklemez.
+
+Amac: uygulamayi "dogru seyi gosteriyor mu" diye degil, "kirilir mi" diye denemek. Bir APK, bir Android surumu.
+  Z1 ilk acilis (tanitim dahil, hazir ayar yazilmadan; gercek kullanici yolu)
+  Z2 rastgele dokunus (Android'in kendi 'monkey' araci, iki tohum) ayar ekraninda, sonra Resim ekraninda
+  Z3 servis calisirken iskence: yuzen dugmeye hizli dokunus, hizli sahne degisimi, dondurme, buyuk yazi, gece modu,
+     bellek uyarisi, ekran kapat/ac, Doze, izin geri alma, servis/erisilebilirlik kapat-ac, zorla kapat + yeniden baslat
+  Z4 buyuk yazi / buyuk ekran boyu: ekran goruntusu + dokunma alani (48 dp) ve ekrandan tasan yazi denetimi
+  Z5 uzun kosu: servis + hareketli sahne; bellek (PSS), is parcacigi, dosya tanitici buyuyor mu
+Sonda 'ZORLA-OZET' ve her bulgu icin 'ZORLA-BULGU' satirlari. Cokme yigin izleri 'ZORLA-YIGIN' bloklarinda.
+
+Ortam: ZAPK (apk yolu), ZPKG (paket), ZAD (kisa ad: v10 | yeni | erisim), ZSURE (Z5 dakika), BOYUT, YOGUNLUK.
+Yerel deneme (adb olmadan): python3 zorla.py --selftest
+"""
+import os
+import re
+import sys
+import time
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'emulator-test'))
+sys.path.insert(0, os.path.join(HERE, '..', 'ui-test'))
+
+ZAPK = os.environ.get('ZAPK', '/tmp/apks/yeni.apk')
+ZPKG = os.environ.get('ZPKG', 'com.renkayirt.oyun')
+ZAD = os.environ.get('ZAD', 'yeni')
+ZSURE = float(os.environ.get('ZSURE', '6'))
+BOYUT = os.environ.get('BOYUT', '720x1560')
+YOGUNLUK = int(os.environ.get('YOGUNLUK', '320'))
+SERVIS_SINIF = 'com.renkayirt.oyun.RenkErisimService'
+
+R = []        # (ad, gecti, ayrinti)
+YIGIN = {}    # imza -> yigin izi (tekil)
+
+
+def _modules():
+    import emutest as E  # noqa
+    import hunt as H  # noqa
+    import ui_check as U  # noqa
+    E.PKG = ZPKG
+    U.PKG = ZPKG
+    E.DEADLINE = time.time() + 70 * 60
+    return E, H, U
+
+
+E = H = U = None
+API = 0
+
+
+def log(s):
+    print(s, flush=True)
+
+
+def check(ad, ok, ayrinti=''):
+    R.append((ad, bool(ok), ayrinti))
+    log('  %s %s %s' % ('GECTI' if ok else 'KALDI', ad, ayrinti))
+    return bool(ok)
+
+
+# ------------------------------------------------------------------ saf yardimcilar (selftest ile denenir)
+
+def monkey_ozet(out):
+    """monkey ciktisindan cokme / donma sayisi ve ilk cokme yiginini cikarir."""
+    crash = len(re.findall(r'^// CRASH:', out, re.M))
+    anr = len(re.findall(r'^// NOT RESPONDING:', out, re.M)) + len(re.findall(r'^ANR in ', out, re.M))
+    yig = []
+    yakala = False
+    for l in out.splitlines():
+        if l.startswith('// CRASH:'):
+            yakala = True
+        if yakala:
+            if l.startswith('//'):
+                yig.append(l[3:])
+            elif yig:
+                break
+    m = re.search(r'Events injected: (\d+)', out)
+    return {'crash': crash, 'anr': anr, 'olay': int(m.group(1)) if m else None, 'yigin': '\n'.join(yig[:40])}
+
+
+def crash_bloklari(text, pkg):
+    """logcat -b crash ciktisini 'FATAL EXCEPTION' bloklarina boler; yalniz bu paketinkiler."""
+    bloklar, cur = [], []
+    for l in text.splitlines():
+        if 'FATAL EXCEPTION' in l or ('*** *** ***' in l):
+            if cur:
+                bloklar.append('\n'.join(cur))
+            cur = [l]
+        elif cur:
+            cur.append(l)
+    if cur:
+        bloklar.append('\n'.join(cur))
+    return [b for b in bloklar if pkg in b]
+
+
+def imza(yigin):
+    """Ayni hatayi bir kez yazmak icin: istisna turu + ilk 'at com.renkayirt' satiri."""
+    tur = re.search(r'([\w.$]+(?:Exception|Error)[^\n]*)', yigin)
+    yer = re.search(r'at (com\.renkayirt[\w.$]+)\(([^)]*)\)', yigin)
+    return '%s @ %s' % ((tur.group(1)[:90] if tur else '?'), (yer.group(1) + ':' + yer.group(2) if yer else '?'))
+
+
+def pss_kb(meminfo):
+    m = re.search(r'TOTAL(?: PSS)?:?\s+(\d+)', meminfo)
+    return int(m.group(1)) if m else None
+
+
+def egim(xs, ys):
+    """En kucuk kareler egimi (y birimi / x birimi)."""
+    n = len(xs)
+    if n < 3:
+        return 0.0
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    return 0.0 if sxx == 0 else sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+
+
+def bounds_of(s):
+    m = re.match(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', s or '')
+    return tuple(int(v) for v in m.groups()) if m else None
+
+
+def dokum_denetimi(xml, pkg, w, h, dens):
+    """uiautomator dokumunden: (kucuk dokunma alanlari, ekrandan tasan yazilar). Google'in erisilebilirlik denetimi
+    (Accessibility Scanner / ATF) ayni olcutu kullanir: dokunulabilir oge en az 48x48 dp."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(xml)
+    except Exception:  # noqa
+        return [], []
+    esik = int(48 * dens / 160.0 * 0.95)
+    kucuk, tasan = [], []
+    for n in root.iter('node'):
+        if n.get('package') != pkg:
+            continue
+        b = bounds_of(n.get('bounds'))
+        if not b:
+            continue
+        x0, y0, x1, y1 = b
+        ad = (n.get('text') or n.get('content-desc') or n.get('resource-id') or n.get('class', '')).strip()[:40]
+        gorunur = y1 > 0 and y0 < h and x1 > x0 and y1 > y0
+        if n.get('clickable') == 'true' and gorunur and y0 >= 0 and y1 <= h:
+            if (x1 - x0) < esik or (y1 - y0) < esik:
+                kucuk.append('%s %dx%d' % (ad, x1 - x0, y1 - y0))
+        if n.get('text') and gorunur and (x1 > w + 2 or x0 < -2):
+            tasan.append('%s [%d..%d]' % (ad, x0, x1))
+    return kucuk, tasan
+
+
+# ------------------------------------------------------------------ adb yardimcilari
+
+def sh(c, timeout=60):
+    return E.sh(c, timeout=timeout)
+
+
+def pid():
+    return E.pid_of(ZPKG)
+
+
+def erisim_mi():
+    return ZAD == 'erisim'
+
+
+def servis_var():
+    out = sh('dumpsys activity services %s' % ZPKG)
+    if 'CaptureService' in out and 'ServiceRecord' in out:
+        return True
+    return False
+
+
+def erisim_bagli():
+    return SERVIS_SINIF.split('.')[-1] in sh('dumpsys accessibility | grep -i "bound\\|enabled" | head -20')
+
+
+def cokme_topla(etiket):
+    """crash tamponunu okur, yeni yiginlari YIGIN'a ekler, tamponu temizler. Donus: (yeni cokme sayisi, anr sayisi)."""
+    out = E.adb('logcat', '-d', '-b', 'crash')
+    bl = crash_bloklari(out, ZPKG)
+    lc = E.adb('logcat', '-d', '-t', '6000')
+    anr = [l for l in lc.splitlines() if ('ANR in %s' % ZPKG) in l or ("isn't responding" in l and ZPKG in l)]
+    yeni = 0
+    for b in bl:
+        k = imza(b)
+        if k not in YIGIN:
+            YIGIN[k] = '[%s] %s' % (etiket, b[:3500])
+            yeni += 1
+    if anr:
+        k = 'ANR @ %s' % etiket
+        if k not in YIGIN:
+            i = lc.find('ANR in %s' % ZPKG)
+            YIGIN[k] = '[%s] %s' % (etiket, lc[max(0, i - 200): i + 2500] if i >= 0 else '\n'.join(anr[:10]))
+    E.adb('logcat', '-c', '-b', 'crash')
+    E.adb('logcat', '-c')
+    return len(bl), len(anr)
+
+
+def temiz(etiket):
+    c, a = cokme_topla(etiket)
+    return check('%s: cokme/donma yok' % etiket, c == 0 and a == 0, 'cokme=%d donma=%d' % (c, a))
+
+
+def kur():
+    sh('am force-stop %s' % ZPKG)
+    E.adb('uninstall', ZPKG)
+    log(E.adb('install', '-r', '-g', ZAPK, timeout=240)[-300:])
+    for izin in ('POST_NOTIFICATIONS', 'CAMERA'):
+        sh('pm grant %s android.permission.%s' % (ZPKG, izin))
+    sh('appops set %s SYSTEM_ALERT_WINDOW allow' % ZPKG)
+    sh('appops set %s PROJECT_MEDIA allow' % ZPKG)
+
+
+def ayar_yaz(ekstra=''):
+    """Turkce arayuz + tanitim gosterilmis + olcum yazisi acik (dokunuslar Turkce metin arar)."""
+    import tempfile
+    xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+           "    <int name=\"dil\" value=\"1\" />\n    <boolean name=\"olcum\" value=\"true\" />\n"
+           "    <boolean name=\"rehber\" value=\"true\" />\n%s</map>\n" % ekstra)
+    fd, yol = tempfile.mkstemp(suffix='.xml')
+    with os.fdopen(fd, 'w') as f:
+        f.write(xml)
+    E.adb('push', yol, '/data/local/tmp/ayar_z.xml')
+    sh('chmod 644 /data/local/tmp/ayar_z.xml')
+    sh('run-as %s mkdir -p shared_prefs' % ZPKG)
+    sh('run-as %s cp /data/local/tmp/ayar_z.xml shared_prefs/ayar.xml' % ZPKG)
+
+
+def erisim_ac():
+    for _ in range(4):
+        sh('settings put secure enabled_accessibility_services %s/%s' % (ZPKG, SERVIS_SINIF))
+        sh('settings put secure accessibility_enabled 1')
+        time.sleep(4)
+        if 'RenkErisimService' in sh('settings get secure enabled_accessibility_services'):
+            return True
+    return False
+
+
+def servis_baslat(w, h):
+    """normal/v10: MediaProjection yolu (E.start_capture). erisim: once erisilebilirlik dugmesi, yoksa normal yol."""
+    disp = E.display_info()
+    if erisim_mi():
+        erisim_ac()
+        sh('am start -n %s/com.renkayirt.oyun.MainActivity' % ZPKG)
+        time.sleep(3)
+        node = U.find_visible(w, h, lambda t: t.startswith('2. Başlat (erişilebilirlik)'))
+        if node is not None:
+            U.tap_node(node)
+            time.sleep(3)
+            if servis_var():
+                return 'erisim'
+        gor = U.sweep(w, h)
+        log('  [bilgi] erisim dugmesi yok/calismadi; ekrandaki yazilar: %s' % ' | '.join(list(gor)[:25]))
+        uygulama_on()  # E.start_capture '.MainActivity' kisaltmasi erisim paketinde yanlis sinifa gider
+    ok = E.start_capture(disp)
+    return 'yansitma' if ok else None
+
+
+def uygulama_on():
+    sh('am start -n %s/com.renkayirt.oyun.MainActivity' % ZPKG)
+    time.sleep(3)
+
+
+def monkey(etiket, tohum, olay, ekstra=''):
+    cmd = ('monkey -p %s -s %d --throttle 70 --pct-syskeys 0 --pct-appswitch 2 --pct-anyevent 0 '
+           '--ignore-crashes --ignore-timeouts --ignore-security-exceptions --monitor-native-crashes %s -v %d'
+           % (ZPKG, tohum, ekstra, olay))
+    t0 = time.time()
+    out = sh(cmd, timeout=900)
+    o = monkey_ozet(out)
+    log('  [bilgi] %s monkey tohum=%d: olay=%s cokme=%d donma=%d sure=%.0fsn'
+        % (etiket, tohum, o['olay'], o['crash'], o['anr'], time.time() - t0))
+    if o['yigin']:
+        k = 'monkey ' + imza(o['yigin'])
+        YIGIN.setdefault(k, '[%s] %s' % (etiket, o['yigin']))
+    c, a = cokme_topla(etiket)
+    return check('%s: rastgele %d dokunus, cokme/donma yok' % (etiket, olay),
+                 o['crash'] == 0 and o['anr'] == 0 and c == 0 and a == 0,
+                 'monkey cokme=%d donma=%d logcat cokme=%d donma=%d' % (o['crash'], o['anr'], c, a))
+
+
+def ekran_resmi(ad, scale=2):
+    E.emit_image('%s_%s_%d' % (ad, ZAD, API), E.grab(), scale=scale)
+
+
+# ------------------------------------------------------------------ fazlar
+
+def z1_ilk_acilis(w, h):
+    log('\n########## Z1: ILK ACILIS (tanitim dahil) ##########')
+    E.adb('logcat', '-c')
+    uygulama_on()
+    time.sleep(2)
+    ekran_resmi('z1_ilk')
+    check('Z1 uygulama acildi', pid() is not None)
+    temiz('Z1')
+
+
+def z2_monkey(w, h):
+    log('\n########## Z2: RASTGELE DOKUNUS ##########')
+    uygulama_on()
+    monkey('Z2a ayar ekrani', 11, 2500)
+    sh('am force-stop %s' % ZPKG)
+    ayar_yaz()
+    uygulama_on()
+    monkey('Z2b ayar ekrani (Turkce)', 23, 2500)
+    sh('am force-stop %s' % ZPKG)
+    # Resim ekrani: kendi cizdigimiz resimle (telifsiz) Paylas yolu
+    yol = '/tmp/z_resim.png'
+    try:
+        U._test_resmi(yol)
+        E.adb('push', yol, '/sdcard/Download/z_resim.png')
+        sh('am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM '
+           'file:///sdcard/Download/z_resim.png -n %s/com.renkayirt.oyun.ResimActivity' % ZPKG)
+        time.sleep(4)
+        top = sh('dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity"')
+        if 'ResimActivity' in top:
+            ekran_resmi('z2_resim')
+            monkey('Z2c resim ekrani', 37, 1200, '--pct-touch 40 --pct-motion 40')
+        else:
+            log('  [bilgi] resim ekrani acilmadi (bu surumde yok olabilir): %s' % top.strip()[:160])
+    except Exception:  # noqa
+        log(traceback.format_exc())
+    sh('am force-stop %s' % ZPKG)
+
+
+def adim(etiket, komut_listesi, bekle=4.0, servis_beklenir=True):
+    for c in komut_listesi:
+        sh(c)
+    time.sleep(bekle)
+    canli = pid() is not None
+    sv = servis_var()
+    c, a = cokme_topla('Z3 ' + etiket)
+    log('  [z3] %-34s surec=%s servis=%s cokme=%d donma=%d' % (etiket, canli, sv, c, a))
+    check('Z3 %s: cokme/donma yok' % etiket, c == 0 and a == 0, 'cokme=%d donma=%d' % (c, a))
+    return sv
+
+
+def z3_iskence(w, h):
+    log('\n########## Z3: SERVIS CALISIRKEN ISKENCE ##########')
+    sh('am force-stop %s' % ZPKG)
+    ayar_yaz()
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    E.adb('logcat', '-c')
+    yol = servis_baslat(w, h)
+    check('Z3 servis basladi', yol is not None, str(yol))
+    if yol is None:
+        temiz('Z3 baslatma')
+        return
+    H.sahne_resim(ad)
+    time.sleep(4)
+    ekran_resmi('z3_basladi')
+    disp = E.display_info()
+    x0, y0, x1, y1 = E.hud_mask(disp)
+    bx, by = x0 + 24 + round(26 * disp[2] / 160.0), y0 + 24 + round(26 * disp[2] / 160.0)
+    # 1) yuzen dugmeye hizli dokunuslar (ac/kapa yarisi)
+    adim('yuzen dugme 30 hizli dokunus', ['for i in $(seq 1 30); do input tap %d %d; sleep 0.15; done' % (bx, by)], 5)
+    adim('yuzen dugme 2 dokunus (geri ac)', ['input tap %d %d; sleep 0.3; input tap %d %d' % (bx, by, bx, by)], 4)
+    # 2) hizli sahne degisimi
+    a2 = H.asset_adi(2, w, h)
+    for i in range(20):
+        H.sahne_resim(ad if i % 2 else a2)
+        time.sleep(0.35)
+    adim('20 hizli sahne degisimi', [], 4)
+    # 3) dondurme
+    adim('ekran yatay', ['settings put system accelerometer_rotation 0', 'settings put system user_rotation 1'], 5)
+    ekran_resmi('z3_yatay')
+    adim('ekran dikey', ['settings put system user_rotation 0'], 4)
+    # 4) buyuk yazi ve gece modu (yapilandirma degisimi)
+    adim('yazi boyu 2.0', ['settings put system font_scale 2.0'], 5)
+    adim('yazi boyu 1.0', ['settings put system font_scale 1.0'], 4)
+    adim('gece modu ac', ['cmd uimode night yes'], 5)
+    adim('gece modu kapa', ['cmd uimode night no'], 4)
+    adim('ekran yogunlugu buyuk', ['wm density %d' % int(YOGUNLUK * 1.3)], 5)
+    adim('ekran yogunlugu normal', ['wm density %d' % YOGUNLUK], 5)
+    # 5) bellek uyarilari
+    adim('bellek: RUNNING_CRITICAL', ['am send-trim-memory %s RUNNING_CRITICAL' % ZPKG], 3)
+    adim('bellek: COMPLETE (ana ekrana gec)', ['input keyevent 3', 'am send-trim-memory %s COMPLETE' % ZPKG], 4)
+    H.sahne_resim(ad)
+    # 6) ekran kapat/ac ve Doze
+    adim('ekran kapali 20 sn', ['input keyevent 26', 'sleep 20', 'input keyevent 224', 'wm dismiss-keyguard'], 4)
+    adim('Doze (derin uyku) zorla', ['dumpsys battery unplug', 'dumpsys deviceidle force-idle', 'sleep 15',
+                                     'dumpsys deviceidle unforce', 'dumpsys battery reset'], 4)
+    # 7) baska uygulama acip kapama (oyun gecisi gibi)
+    adim('ayarlar uygulamasi ac/kapa', ['am start -a android.settings.SETTINGS', 'sleep 3', 'input keyevent 4'], 3)
+    H.sahne_resim(ad)
+    time.sleep(3)
+    sv = servis_var()
+    check('Z3 iskenceden sonra servis hala calisiyor', sv or erisim_bagli(), 'servis=%s' % sv)
+    ekran_resmi('z3_iskence_sonu')
+    # 8) erisilebilirlik kapat/ac (yalniz erisim surumu)
+    if erisim_mi():
+        adim('erisilebilirlik kapat', ['settings put secure enabled_accessibility_services null'], 5)
+        adim('erisilebilirlik geri ac', ['settings put secure enabled_accessibility_services %s/%s' % (ZPKG, SERVIS_SINIF)], 6)
+    # 9) bildirim izni geri al (Android 13+: sistem sureci oldurur) ve geri ver
+    if API >= 33:
+        adim('bildirim izni geri al', ['pm revoke %s android.permission.POST_NOTIFICATIONS' % ZPKG], 4)
+        sh('pm grant %s android.permission.POST_NOTIFICATIONS' % ZPKG)
+    # 10) sistem tarafindan oldurme ve zorla kapatma, sonra yeniden baslatma
+    adim('arka planda oldur (am kill)', ['input keyevent 3', 'am kill %s' % ZPKG], 3)
+    adim('zorla kapat', ['am force-stop %s' % ZPKG], 3)
+    # 11) ekran yakalama izni yokken baslatma denemesi (normal yol): cokmemeli
+    if not erisim_mi():
+        sh('appops set %s PROJECT_MEDIA deny' % ZPKG)
+        uygulama_on()
+        mb = [n for n in U.app_nodes() if n['text'].startswith('2. Ba') or n['text'].startswith('2. Start')]
+        if mb:
+            E.tap(*E.center(mb[0]))
+            time.sleep(3)
+            ekran_resmi('z3_izin_yok')
+            # sistem onay penceresi cikarsa "iptal" (Cancel)
+            for n in E.parse_nodes(E.ui_dump()):
+                if E.label_of(n).lower() in ('cancel', 'iptal', "don't allow"):
+                    E.tap(*E.center(n))
+                    time.sleep(2)
+                    break
+        adim('izinsiz baslatma denemesi', [], 3, servis_beklenir=False)
+        sh('appops set %s PROJECT_MEDIA allow' % ZPKG)
+        sh('am force-stop %s' % ZPKG)
+    # 12) yeniden baslatilabiliyor mu
+    H.sahne_resim(ad)
+    time.sleep(2)
+    yol2 = servis_baslat(w, h)
+    check('Z3 zorla kapatmadan sonra yeniden baslatilabildi', yol2 is not None, str(yol2))
+    temiz('Z3 son')
+
+
+def z4_buyuk_yazi(w, h):
+    log('\n########## Z4: BUYUK YAZI / BUYUK EKRAN BOYU ##########')
+    sh('am force-stop %s' % ZPKG)
+    ayar_yaz()
+    for ad, fs, dens in (('yazi2', '2.0', YOGUNLUK), ('yazi13_boyut13', '1.3', int(YOGUNLUK * 1.3))):
+        sh('settings put system font_scale %s' % fs)
+        sh('wm density %d' % dens)
+        time.sleep(2)
+        E.adb('logcat', '-c')
+        uygulama_on()
+        U.scroll_top(w, h)
+        kucuk_hepsi, tasan_hepsi = set(), set()
+        for i in range(6):
+            xml = E.ui_dump()
+            k, t = dokum_denetimi(xml, ZPKG, w, h, dens)
+            kucuk_hepsi.update(k)
+            tasan_hepsi.update(t)
+            if i in (0, 2, 4):
+                ekran_resmi('z4_%s_%d' % (ad, i), scale=2)
+            U.swipe(w, h, True)
+            U.swipe(w, h, True)
+        log('  [bilgi] Z4 %s kucuk dokunma alanlari (%d): %s' % (ad, len(kucuk_hepsi), ' ; '.join(sorted(kucuk_hepsi))[:900]))
+        log('  [bilgi] Z4 %s ekrandan tasan yazilar (%d): %s' % (ad, len(tasan_hepsi), ' ; '.join(sorted(tasan_hepsi))[:600]))
+        check('Z4 %s: ekrandan tasan yazi yok' % ad, not tasan_hepsi, '%d' % len(tasan_hepsi))
+        # kucuk dokunma alani bulgu olarak yazilir (KALDI saymaz: tasarim karari)
+        R.append(('Z4 %s: kucuk dokunma alani sayisi' % ad, True, str(len(kucuk_hepsi))))
+        temiz('Z4 %s' % ad)
+        sh('am force-stop %s' % ZPKG)
+    sh('settings put system font_scale 1.0')
+    sh('wm density %d' % YOGUNLUK)
+    time.sleep(2)
+
+
+def z5_uzun_kosu(w, h):
+    log('\n########## Z5: UZUN KOSU (%.0f dk) ##########' % ZSURE)
+    sh('am force-stop %s' % ZPKG)
+    ayar_yaz()
+    ad = H.asset_adi(1, w, h)
+    H.sahne_resim(ad, move=True)
+    time.sleep(3)
+    yol = servis_baslat(w, h)
+    check('Z5 servis basladi', yol is not None, str(yol))
+    if yol is None:
+        return
+    H.sahne_resim(ad, move=True)
+    t0 = time.time()
+    xs, pss, thr, fds = [], [], [], []
+    sonraki_sahne = t0 + 90
+    while time.time() - t0 < ZSURE * 60:
+        p = pid()
+        if p is None:
+            log('  [z5] surec yok!')
+            break
+        mi = pss_kb(sh('dumpsys meminfo %s' % ZPKG, timeout=40))
+        st = sh('cat /proc/%s/status' % p)
+        m = re.search(r'Threads:\s+(\d+)', st)
+        fd = sh('run-as %s ls /proc/%s/fd | wc -l' % (ZPKG, p)).strip()
+        t = (time.time() - t0) / 60.0
+        if mi:
+            xs.append(t)
+            pss.append(mi / 1024.0)
+            thr.append(int(m.group(1)) if m else 0)
+            fds.append(int(fd) if fd.isdigit() else 0)
+            log('  [z5] t=%.1fdk pss=%.1fMB is=%s fd=%s' % (t, pss[-1], thr[-1], fds[-1]))
+        if time.time() > sonraki_sahne:
+            H.sahne_resim(H.asset_adi(2 if int(t) % 2 else 1, w, h), move=True)
+            sonraki_sahne = time.time() + 90
+        time.sleep(25)
+    ekran_resmi('z5_son')
+    check('Z5 surec sonuna kadar yasadi', pid() is not None)
+    check('Z5 servis sonuna kadar calisti', servis_var() or (erisim_mi() and erisim_bagli()))
+    if len(xs) >= 6:
+        yari = len(xs) // 2
+        e = egim(xs[yari:], pss[yari:])
+        artis = pss[-1] - min(pss[:yari])
+        log('  [bilgi] Z5 bellek: bas=%.1f son=%.1f MB, ikinci yari egim=%.2f MB/dk; is %d->%d; fd %d->%d'
+            % (pss[0], pss[-1], e, thr[0], thr[-1], fds[0], fds[-1]))
+        check('Z5 bellek sizintisi yok (ikinci yari egim < 1.5 MB/dk ve artis < 25 MB)', e < 1.5 and artis < 25,
+              'egim=%.2f artis=%.1f' % (e, artis))
+        check('Z5 is parcacigi birikmiyor (artis < 15)', thr[-1] - thr[yari] < 15, '%d->%d' % (thr[yari], thr[-1]))
+        check('Z5 dosya tanitici birikmiyor (artis < 30)', fds[-1] - fds[yari] < 30, '%d->%d' % (fds[yari], fds[-1]))
+    temiz('Z5')
+    sh('am force-stop %s' % ZPKG)
+
+
+def main():
+    global E, H, U, API
+    E, H, U = _modules()
+    w, h = (int(v) for v in BOYUT.split('x'))
+    H.setup_env(w, h, YOGUNLUK)
+    API = int(re.sub(r'\D', '', sh('getprop ro.build.version.sdk')) or 0)
+    log('=== ZORLAMA: apk=%s paket=%s api=%d ===' % (ZAD, ZPKG, API))
+    log(E.adb('install', '-r', os.environ.get('APK_SAHNE', '/tmp/apks/sahne.apk'), timeout=180)[-200:])
+    kur()
+    E.adb('logcat', '-c', '-b', 'crash')
+    for faz in (z1_ilk_acilis, z2_monkey, z3_iskence, z4_buyuk_yazi, z5_uzun_kosu):
+        try:
+            faz(w, h)
+        except Exception:  # noqa
+            check('%s beklenmeyen test hatasi' % faz.__name__, False, traceback.format_exc()[-500:])
+            log(traceback.format_exc())
+        sh('settings put system font_scale 1.0')
+        sh('wm density %d' % YOGUNLUK)
+        sh('settings put system user_rotation 0')
+        sh('cmd uimode night no')
+    try:
+        cokme_topla('son')
+    except Exception:  # noqa
+        pass
+    bad = [r for r in R if not r[1]]
+    log('\n=== ZORLA-OZET apk=%s api=%d madde=%d kaldi=%d farkli_cokme=%d ===' % (ZAD, API, len(R), len(bad), len(YIGIN)))
+    for ad, ok, ay in R:
+        if not ok:
+            log('ZORLA-BULGU apk=%s api=%d %s | %s' % (ZAD, API, ad, ay))
+    for k, v in YIGIN.items():
+        log('ZORLA-YIGIN-BASLA %s' % k)
+        log(v)
+        log('ZORLA-YIGIN-BITTI')
+    log('ZORLA-SONUC apk=%s api=%d %s' % (ZAD, API, 'GECTI' if not bad and not YIGIN else 'KALDI'))
+    return 0
+
+
+# ------------------------------------------------------------------ selftest
+
+def selftest():
+    mk = ('// CRASH: com.renkayirt.oyun (pid 123)\n// Short Msg: java.lang.NullPointerException\n'
+          '// java.lang.NullPointerException: x\n// \tat com.renkayirt.oyun.OverlayView.draw(OverlayView.java:12)\n'
+          ':Sending Touch\nEvents injected: 2500\n')
+    o = monkey_ozet(mk)
+    assert o['crash'] == 1 and o['olay'] == 2500 and 'OverlayView' in o['yigin'], o
+    lc = ('--------- beginning of crash\nE AndroidRuntime: FATAL EXCEPTION: main\nE AndroidRuntime: Process: com.renkayirt.oyun, PID: 1\n'
+          'E AndroidRuntime: java.lang.IllegalStateException: boom\nE AndroidRuntime: \tat com.renkayirt.oyun.A.b(A.java:5)\n'
+          'E AndroidRuntime: FATAL EXCEPTION: main\nE AndroidRuntime: Process: com.baska, PID: 2\n')
+    b = crash_bloklari(lc, 'com.renkayirt.oyun')
+    assert len(b) == 1 and 'boom' in b[0], b
+    assert imza(b[0]).startswith('java.lang.IllegalStateException') and 'A.b:A.java:5' in imza(b[0]), imza(b[0])
+    assert pss_kb('  TOTAL PSS:    51234   TOTAL RSS: 1') == 51234
+    assert pss_kb('        TOTAL    40000    30000') == 40000
+    assert abs(egim([0, 1, 2, 3], [1, 3, 5, 7]) - 2.0) < 1e-9
+    xml = ('<hierarchy><node package="com.renkayirt.oyun" clickable="true" text="A" bounds="[0,0][40,40]"/>'
+           '<node package="com.renkayirt.oyun" clickable="false" text="Uzun yazi" bounds="[10,100][900,140]"/>'
+           '<node package="x" clickable="true" text="B" bounds="[0,0][10,10]"/></hierarchy>')
+    k, t = dokum_denetimi(xml, 'com.renkayirt.oyun', 720, 1560, 320)
+    assert len(k) == 1 and k[0].startswith('A') and len(t) == 1, (k, t)
+    print('selftest TAMAM')
+
+
+if __name__ == '__main__':
+    if '--selftest' in sys.argv:
+        selftest()
+    else:
+        sys.exit(main())
