@@ -2,7 +2,7 @@ name: Lint
 
 # Android Lint (ucretsiz, Android'in kendi denetleyicisi): eski Android'de olmayan cagri (NewApi: 5+ yillik telefonlarda
 # cokme), erisilebilirlik, dogruluk. Uc kaynak: yeni (bu dal), erisim (tools/play/hazirla.py --deneme), v10 (main).
-# Ozet gunlukte 'LINT' satirlari (tools/zorlama/lint_ozet.py). Urune bir sey eklemez.
+# Ozet gunlukte LINT satirlari (tools/zorlama/lint_ozet.py). Urune bir sey eklemez. Calistirmak: bu dosyayi degistirip it.
 
 on:
   workflow_dispatch:
