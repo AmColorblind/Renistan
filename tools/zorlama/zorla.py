@@ -408,14 +408,31 @@ def z2_monkey(w, h):
     sh('am force-stop %s' % ZPKG)
 
 
+Z3_TABAN = {}   # 'base': etiketsiz sahne goruntusu, 'mask': yuzen dugme bolgesi, 'ad': sahne adi
+
+
+def etiket_sayisi():
+    """Sahnenin etiketsiz goruntusune gore degisen bolge (etiket) sayisi; olculemezse None."""
+    b = Z3_TABAN.get('base')
+    if b is None:
+        return None
+    H.sahne_resim(Z3_TABAN['ad'])
+    time.sleep(2.5)
+    f = E.grab()
+    if f is None or f.shape != b.shape:
+        return None
+    return E.nblobs(E.cellmap(f, b, Z3_TABAN['mask']))
+
+
 def adim(etiket, komut_listesi, bekle=4.0, servis_beklenir=True):
     for c in komut_listesi:
         sh(c)
     time.sleep(bekle)
     canli = pid() is not None
     sv = servis_var()
+    es = etiket_sayisi() if sv else None
     c, a = cokme_topla('Z3 ' + etiket)
-    log('  [z3] %-34s surec=%s servis=%s cokme=%d donma=%d' % (etiket, canli, sv, c, a))
+    log('  [z3] %-34s surec=%s servis=%s etiket=%s cokme=%d donma=%d' % (etiket, canli, sv, es, c, a))
     check('Z3 %s: cokme/donma yok' % etiket, c == 0 and a == 0, 'cokme=%d donma=%d' % (c, a))
     return sv
 
@@ -427,6 +444,7 @@ def z3_iskence(w, h):
     ad = H.asset_adi(1, w, h)
     H.sahne_resim(ad)
     time.sleep(3)
+    Z3_TABAN.update(base=E.grab(), mask=E.hud_mask(E.display_info()), ad=ad)
     E.adb('logcat', '-c')
     yol = servis_baslat(w, h)
     check('Z3 servis basladi', yol is not None, str(yol))
@@ -473,6 +491,8 @@ def z3_iskence(w, h):
     time.sleep(3)
     sv = servis_var()
     check('Z3 iskenceden sonra servis hala calisiyor', sv or erisim_bagli(), 'servis=%s' % sv)
+    es = etiket_sayisi()
+    check('Z3 iskenceden sonra etiketler ekranda (servis ON ise)', not sv or es is None or es >= 3, 'etiket=%s' % es)
     ekran_resmi('z3_iskence_sonu')
     # 7b) Android'in kendi "Renk duzeltme" (renk korleri cok kullanir) ve "Renkleri ters cevir" acikken etiketler
     # dogru mu? Ekran yakalama renk duzeltmesinden ONCEKI goruntuyu mu goruyor: goruntulere bakilir.
@@ -597,7 +617,15 @@ def bellek_ozet(etiket):
         log('  [bilgi] %s bellek ozeti: %s' % (etiket, ' | '.join(x.strip() for x in out[i:i + 900].splitlines()[2:10] if x.strip())))
 
 
-def z5_uzun_kosu(w, h, tasarruf=None, sure=None, etiket='Z5'):
+def sahne_fd():
+    p = E.pid_of('com.renkayirt.sahne')
+    if not p:
+        return None
+    v = sh('run-as com.renkayirt.sahne ls /proc/%s/fd | wc -l' % p).strip()
+    return int(v) if v.isdigit() else None
+
+
+def z5_uzun_kosu(w, h, tasarruf=None, sure=None, etiket='Z5', simge_kapali=False):
     sure = ZSURE if sure is None else sure
     log('\n########## %s: UZUN KOSU (%.0f dk, tasarruf=%s) ##########' % (etiket, sure, tasarruf))
     sh('am force-stop %s' % ZPKG)
@@ -611,6 +639,13 @@ def z5_uzun_kosu(w, h, tasarruf=None, sure=None, etiket='Z5'):
         return None
     H.sahne_resim(ad, move=True)
     time.sleep(5)
+    if simge_kapali:
+        # yuzen dugmeye bir kez dokun: simgeler KAPALI (yakalama surer, cizim yok) -> sizinti cizimden mi yakalamadan mi
+        disp = E.display_info()
+        x0, y0, _, _ = E.hud_mask(disp)
+        r = round(26 * disp[2] / 160.0)
+        sh('input tap %d %d' % (x0 + 24 + r, y0 + 24 + r))
+        time.sleep(2)
     fd_dokum('%s basta' % etiket)
     bellek_ozet('%s basta' % etiket)
     t0 = time.time()
@@ -631,7 +666,7 @@ def z5_uzun_kosu(w, h, tasarruf=None, sure=None, etiket='Z5'):
             pss.append(mi / 1024.0)
             thr.append(int(m.group(1)) if m else 0)
             fds.append(int(fd) if fd.isdigit() else 0)
-            log('  [z5] t=%.1fdk pss=%.1fMB is=%s fd=%s' % (t, pss[-1], thr[-1], fds[-1]))
+            log('  [z5] t=%.1fdk pss=%.1fMB is=%s fd=%s sahne_fd=%s' % (t, pss[-1], thr[-1], fds[-1], sahne_fd()))
         if time.time() > sonraki_sahne:
             H.sahne_resim(H.asset_adi(2 if int(t) % 2 else 1, w, h), move=True)
             sonraki_sahne = time.time() + 90
@@ -663,7 +698,7 @@ def z5_hepsi(w, h):
     # Dosya tanitici birikiyorsa: guc tasarrufu (her karede sanal ekrani ayir/bagla) mi sebep? Kapali ve acik karsilastir.
     if fa is not None and fa >= 30 and not erisim_mi():
         z5_uzun_kosu(w, h, tasarruf=False, sure=3, etiket='Z5b')
-        z5_uzun_kosu(w, h, tasarruf=True, sure=3, etiket='Z5c')
+        z5_uzun_kosu(w, h, sure=3, etiket='Z5c', simge_kapali=True)
 
 
 def main():
